@@ -1,2 +1,6 @@
 resources:
 - manager.yaml
+images:
+- name: controller
+  newName: ghcr.io/colonel-byte/cluster-api-ipam-provider-netbox-controller
+  newTag: 0.0.1 # x-release-please-version

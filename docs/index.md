@@ -26,6 +26,17 @@ Two reconciliation loops:
 - A service-account API token with `view` on `ipam.prefix` and `view`/`add`/`change`/`delete` on `ipam.ipaddress` (see `dist/PLAN.md` §6 for constraint-scoped permissions).
 - A `capi_claim_uid` custom field (type Text) on **IPAM > IP address**, created ahead of time.
 
+## Installation
+
+For air-gapped clusters, a [Zarf](https://zarf.dev/) package definition ships at the repository root; it carries the controller image and the `config/default` kustomization:
+
+```sh
+zarf package create . --confirm
+zarf package deploy zarf-package-cluster-api-ipam-provider-netbox-*.tar.zst --components=ipam-provider --confirm
+```
+
+On a connected cluster, `make deploy IMG=ghcr.io/colonel-byte/cluster-api-ipam-provider-netbox-controller:<tag>` applies the same kustomization.
+
 ## Usage
 
 Create a Secret holding the NetBox API token, a pool pointing at a NetBox Prefix, and let an infrastructure provider (or you) create `IPAddressClaim`s against it:
