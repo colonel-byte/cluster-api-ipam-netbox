@@ -20,8 +20,8 @@ body:
       label: Steps to reproduce
       description: The commands you ran, in order. Include the config or the relevant part of it.
       placeholder: |
-        1. cluster-api-ipam-netbox create ./config.yaml
-        2. cluster-api-ipam-netbox apply --inventory ./inventory.yaml
+        1. cluster-api-ipam-provider-netbox create ./config.yaml
+        2. cluster-api-ipam-provider-netbox apply --inventory ./inventory.yaml
         3. ...
     validations:
       required: true

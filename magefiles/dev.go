@@ -20,7 +20,7 @@ package main
 import (
 	"fmt"
 
-	"github.com/colonel-byte/cluster-api-ipam-netbox/magefiles/pkg/util"
+	"github.com/colonel-byte/cluster-api-ipam-provider-netbox/magefiles/pkg/util"
 	"github.com/magefile/mage/mg"
 	"github.com/magefile/mage/sh"
 )

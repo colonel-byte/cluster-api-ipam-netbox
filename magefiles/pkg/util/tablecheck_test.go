@@ -20,7 +20,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/colonel-byte/cluster-api-ipam-netbox/magefiles/pkg/util"
+	"github.com/colonel-byte/cluster-api-ipam-provider-netbox/magefiles/pkg/util"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

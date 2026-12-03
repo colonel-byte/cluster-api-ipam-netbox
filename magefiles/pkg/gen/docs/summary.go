@@ -71,8 +71,8 @@ var summarySections = []struct {
 	// is the one that needs indent. Cobra names a subcommand's page after its whole command
 	// path joined with underscores, so the pattern captures the tail:
 	//
-	//   {title: "Commands", folder: "commands", pattern: `cluster-api-ipam-netbox_(.+)\.md`, indent: true,
-	//    extra: "- [cluster-api-ipam-netbox](commands/cluster-api-ipam-netbox.md)"},
+	//   {title: "Commands", folder: "commands", pattern: `cluster-api-ipam-provider-netbox_(.+)\.md`, indent: true,
+	//    extra: "- [cluster-api-ipam-provider-netbox](commands/cluster-api-ipam-provider-netbox.md)"},
 	{
 		title:   "Development",
 		folder:  "dev",

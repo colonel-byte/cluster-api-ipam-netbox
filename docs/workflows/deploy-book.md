@@ -1,6 +1,6 @@
 # GitHub Pages
 
-[`.github/workflows/deploy-book.yaml`](https://github.com/colonel-byte/cluster-api-ipam-netbox/blob/main/.github/workflows/deploy-book.yaml) builds the mdBook from `docs/` on every push to `main` and pushes the result to the `gh-pages` branch, which is what serves `https://colonel-byte.github.io/REPO/`.
+[`.github/workflows/deploy-book.yaml`](https://github.com/colonel-byte/cluster-api-ipam-provider-netbox/blob/main/.github/workflows/deploy-book.yaml) builds the mdBook from `docs/` on every push to `main` and pushes the result to the `gh-pages` branch, which is what serves `https://colonel-byte.github.io/REPO/`.
 
 It needs no secrets: `GITHUB_TOKEN` is enough to push to `gh-pages`, and `contents: write` is granted on the job rather than at the top of the file.
 
@@ -18,7 +18,7 @@ Until that is done, every `https://colonel-byte.github.io/REPO/` link - in `READ
 
 ## The redirect rule matters here
 
-Because the site is published, renaming or moving a page breaks whatever already links to it from outside the repository, and mdBook does not notice - the old URL simply 404s. A move comes with an `[output.html.redirect]` entry in [`book.toml`](https://github.com/colonel-byte/cluster-api-ipam-netbox/blob/main/book.toml). [`docs/AGENTS.md`](../AGENTS.md) has the exact form, including why the value is resolved relative to the key's own directory rather than the site root.
+Because the site is published, renaming or moving a page breaks whatever already links to it from outside the repository, and mdBook does not notice - the old URL simply 404s. A move comes with an `[output.html.redirect]` entry in [`book.toml`](https://github.com/colonel-byte/cluster-api-ipam-provider-netbox/blob/main/book.toml). [`docs/AGENTS.md`](../AGENTS.md) has the exact form, including why the value is resolved relative to the key's own directory rather than the site root.
 
 ## Building it locally
 

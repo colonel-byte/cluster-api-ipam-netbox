@@ -8,7 +8,7 @@ The operating assumption that shapes everything: this runs in air-gapped and off
 
 | Path                     | What lives there                                                                           |
 | ------------------------ | ------------------------------------------------------------------------------------------ |
-| `dist/PLAN.md`           | The architecture document the implementation follows                                      |
+| `dist/PLAN.md`           | The architecture document the implementation follows                                       |
 | `magefiles/`             | The mage task runner's source - build, test, and generate targets                          |
 | `docs/`                  | The mdBook source. Generated subpaths must not be hand-edited                              |
 | `docs/agent/choice-*.md` | Records of non-obvious decisions and the tradeoffs behind them - read before reversing one |
@@ -173,20 +173,6 @@ Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
 
 Before creating or updating a pull request description, read [`.github/pull_request_template.md`](.github/pull_request_template.md) and follow the format rules in [`.github/AGENTS.md`](.github/AGENTS.md#writing-a-pull-request-description).
 
-### Generated output goes in a pull request of its own
-
-A change that adds or re-renders generated artifacts does not share a pull request with the code change that prompted it. Where both are needed, they are two layers of a stacked PR: the generator, template, or format change first, then the rendered output on top of it.
-
-This is about what a reviewer can see. A generator run that touches an existing template re-renders every directory already on disk - so the twenty lines that were actually written end up buried in a diff nobody can read to the end. GitHub collapses `linguist-generated` files, which helps with the file list and not at all with the review: the reasoning that needs checking is in the template and the generator, and it is the thing that disappears.
-
-So:
-
-- **A generator or template change, and the output it renders, are separate layers.** The lower layer carries whatever was reasoned about. The upper layer carries the rendered output and nothing else.
-- **A render that is only a re-render is its own pull request.** Bumping a pin, backfilling a release line, refreshing a cached asset: there is no code to review, so there is nothing for it to be mixed with.
-- **Check the split before pushing, not after.** `git show --stat <branch> -- <generated-path>` on the lower layer should print nothing. It is easy to leave rendered output in the wrong layer by running the generator while the wrong branch is checked out, and the fix once a reviewer is reading is a rebase of everything above it.
-
-The one thing that does belong with the code is a *fixture* a test reads - those live under `test/`, and the rule does not reach them.
-
 ### Naming the branches in a stacked PR
 
 Every branch in a stack is named `stack/<n>-<2-3 word header>`:
@@ -207,10 +193,10 @@ Names are used verbatim by `gh stack add`, so there is nothing to correct afterw
 
 ## Tracking work in issues
 
-Work here is tracked in issues on the main repository, [`colonel-byte/cluster-api-ipam-netbox`](https://github.com/colonel-byte/cluster-api-ipam-netbox). Before starting a task, check for a related issue - someone may already have filed it, or filed something that overlaps enough to change the approach:
+Work here is tracked in issues on the main repository, [`colonel-byte/cluster-api-ipam-provider-netbox`](https://github.com/colonel-byte/cluster-api-ipam-provider-netbox). Before starting a task, check for a related issue - someone may already have filed it, or filed something that overlaps enough to change the approach:
 
 ```sh
-gh issue list --repo colonel-byte/cluster-api-ipam-netbox --search "<keywords>" --state all
+gh issue list --repo colonel-byte/cluster-api-ipam-provider-netbox --search "<keywords>" --state all
 ```
 
 If there is no issue covering the work, ask the person whether they would like one submitted before continuing. Don't open one unprompted, and don't treat a missing issue as a reason to stop - they may well say no.

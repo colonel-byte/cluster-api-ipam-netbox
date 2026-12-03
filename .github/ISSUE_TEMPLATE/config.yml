@@ -1,7 +1,7 @@
 blank_issues_enabled: true
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/colonel-byte/cluster-api-ipam-netbox/security/advisories/new
+    url: https://github.com/colonel-byte/cluster-api-ipam-provider-netbox/security/advisories/new
     about: Report privately through a draft advisory. Do not open a public issue.
   - name: Documentation
     url: https://colonel-byte.github.io/REPO/
