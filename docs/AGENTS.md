@@ -33,7 +33,7 @@ Adding a row that is wider than the column repads the whole table, which is expe
 
 ## A moved page keeps a redirect
 
-Every page under `docs/` is published at `https://colonel-byte.github.io/REPO/<path>.html`, so renaming or moving one breaks whatever already links to it from outside this repository -- a bookmark, an older release's manifest, a third-party listing. mdBook does not notice: the old URL simply 404s.
+Every page under `docs/` is published at `https://colonel-byte.github.io/cluster-api-ipam-provider-netbox/<path>.html`, so renaming or moving one breaks whatever already links to it from outside this repository -- a bookmark, an older release's manifest, a third-party listing. mdBook does not notice: the old URL simply 404s.
 
 So a move comes with an entry in `[output.html.redirect]` in [`book.toml`](../book.toml), keyed on the old path and valued with the new one. The value is resolved relative to the key's own directory, not the site root, so a page that moved one level down reads `"/guides/install.html" = "setup/install.html"`. mdBook writes a small redirecting HTML file at each key when the book is built.
 

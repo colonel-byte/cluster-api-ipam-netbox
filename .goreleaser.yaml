@@ -108,8 +108,8 @@ signs:
 
 release:
   github:
-    owner: OWNER
-    name: REPO
+    owner: colonel-byte
+    name: cluster-api-ipam-provider-netbox
   name_template: "v{{ .Version }}"
   mode: append
   footer: |-
