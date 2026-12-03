@@ -19,17 +19,11 @@ version: 2
 
 builds:
   - id: cluster-api-ipam-provider-netbox
-    main: ./cmd/cluster-api-ipam-provider-netbox
+    main: ./cmd
     binary: cluster-api-ipam-provider-netbox
-    # The version and commit the binary reports. The symbol path has to match the variables
-    # the code actually declares - `go doc <module>/config` rather than a guess, because a
-    # `-X` naming a symbol that does not exist is silently ignored and the binary reports the
-    # zero value.
     ldflags:
       - -s
       - -w
-      - -X github.com/colonel-byte/cluster-api-ipam-provider-netbox/config.CLIVersion={{ .Version }}
-      - -X github.com/colonel-byte/cluster-api-ipam-provider-netbox/config.CLICommit={{ .ShortCommit }}
     gcflags:
       - all=-l
     env:

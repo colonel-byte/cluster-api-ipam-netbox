@@ -20,6 +20,7 @@ package main
 import (
 	"github.com/colonel-byte/cluster-api-ipam-provider-netbox/magefiles/pkg/gen/docs"
 	"github.com/magefile/mage/mg"
+	"github.com/magefile/mage/sh"
 )
 
 type (
@@ -32,13 +33,16 @@ func (Generate) Document() error {
 	return docs.GenerateDocument()
 }
 
-// TEMPLATE: the generators that belong here once there is something to generate from, each a
-// method delegating straight into a package under magefiles/pkg/gen/ per the rules in AGENTS.md:
-//
-//   - Schema, reflecting the config structs into JSON schemas and their reference pages.
-//   - Completion, writing shell completion scripts for the CLI.
-//   - a docs/commands/ pass over the Cobra tree with doc.GenMarkdownTreeCustom, which is what
-//     makes the "Commands" section of SUMMARY.md non-empty.
-//
-// Each one added here needs its output marked in .gitattributes and its path listed in the
-// generated-pages table in docs/AGENTS.md.
+// Controller regenerates everything controller-gen owns: zz_generated.deepcopy.go under api/,
+// the CRDs under config/crd/bases/, and the manager ClusterRole in config/rbac/role.yaml. It
+// runs controller-gen through the go.mod tool directive, so it builds from vendor/ and needs no
+// network - the same invocations the kubebuilder Makefile's generate and manifests targets run.
+func (Generate) Controller() error {
+	if err := sh.RunV("go", "tool", "controller-gen",
+		"object:headerFile=hack/boilerplate.go.txt", "paths=./api/..."); err != nil {
+		return err
+	}
+	return sh.RunV("go", "tool", "controller-gen",
+		"rbac:roleName=manager-role", "crd", "webhook",
+		"paths=./...", "output:crd:artifacts:config=config/crd/bases")
+}

@@ -15,12 +15,16 @@ The operating assumption that shapes everything: this runs in air-gapped and off
 
 | Path                     | What lives there                                                                           |
 | ------------------------ | ------------------------------------------------------------------------------------------ |
+| `api/v1alpha1/`          | The pool CRD types; `zz_generated.deepcopy.go` is controller-gen output                    |
+| `cmd/`                   | The controller manager's `main`, kubebuilder layout                                        |
+| `internal/controller/`   | The pool and claim reconcilers                                                             |
+| `internal/netbox/`       | The typed NetBox API client                                                                |
 | `dist/PLAN.md`           | The architecture document the implementation follows                                       |
 | `magefiles/`             | The mage task runner's source - build, test, and generate targets                          |
 | `docs/`                  | The mdBook source. Generated subpaths must not be hand-edited                              |
 | `docs/agent/choice-*.md` | Records of non-obvious decisions and the tradeoffs behind them - read before reversing one |
 
-The controller code (`api/`, `cmd/`, `internal/`, `config/`) follows the kubebuilder v4 layout and is landing as a stacked PR; add rows here as those directories appear.
+`PROJECT` and the `Makefile` are kubebuilder v4 scaffolding; the kustomize tree under `config/` lands with the generated-manifests layer of the stack. The Makefile's generate targets and `go run ./magefiles/core generate:controller` run the same controller-gen invocations - the mage form builds controller-gen from vendor/ (a go.mod `tool` directive) and works offline.
 
 Several directories carry their own `AGENTS.md` with rules specific to that directory. Check the closest one before editing. Keep this table in sync when adding or removing one -- add a row for a new `AGENTS.md`, and remove its row when the file goes away.
 
