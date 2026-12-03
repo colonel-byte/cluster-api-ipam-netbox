@@ -24,7 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
-	netboxv1alpha1 "github.com/colonel-byte/cluster-api-ipam-netbox/api/v1alpha1"
+	netboxv1alpha1 "github.com/colonel-byte/cluster-api-ipam-provider-netbox/api/v1alpha1"
 )
 
 // GlobalNetBoxIPPoolReconciler reconciles a GlobalNetBoxIPPool object

@@ -6,8 +6,8 @@ cliVersion: 4.16.0
 domain: ipam.colonel-byte.dev
 layout:
 - go.kubebuilder.io/v4
-projectName: cluster-api-ipam-netbox
-repo: github.com/colonel-byte/cluster-api-ipam-netbox
+projectName: cluster-api-ipam-provider-netbox
+repo: github.com/colonel-byte/cluster-api-ipam-provider-netbox
 resources:
 - api:
     crdVersion: v1
@@ -16,7 +16,7 @@ resources:
   domain: ipam.colonel-byte.dev
   group: netbox
   kind: NetBoxIPPool
-  path: github.com/colonel-byte/cluster-api-ipam-netbox/api/v1alpha1
+  path: github.com/colonel-byte/cluster-api-ipam-provider-netbox/api/v1alpha1
   version: v1alpha1
 - api:
     crdVersion: v1
@@ -24,6 +24,6 @@ resources:
   domain: ipam.colonel-byte.dev
   group: netbox
   kind: GlobalNetBoxIPPool
-  path: github.com/colonel-byte/cluster-api-ipam-netbox/api/v1alpha1
+  path: github.com/colonel-byte/cluster-api-ipam-provider-netbox/api/v1alpha1
   version: v1alpha1
 version: "3"

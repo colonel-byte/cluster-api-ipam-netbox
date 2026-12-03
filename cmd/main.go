@@ -36,8 +36,8 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
-	netboxv1alpha1 "github.com/colonel-byte/cluster-api-ipam-netbox/api/v1alpha1"
-	"github.com/colonel-byte/cluster-api-ipam-netbox/internal/controller"
+	netboxv1alpha1 "github.com/colonel-byte/cluster-api-ipam-provider-netbox/api/v1alpha1"
+	"github.com/colonel-byte/cluster-api-ipam-provider-netbox/internal/controller"
 	// +kubebuilder:scaffold:imports
 )
 
