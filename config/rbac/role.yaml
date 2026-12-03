@@ -5,10 +5,56 @@ metadata:
   name: manager-role
 rules:
 - apiGroups:
-  - netbox.ipam.colonel-byte.dev
+  - ""
   resources:
-  - globalnetboxippools
-  - netboxippools
+  - events
+  verbs:
+  - create
+  - patch
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - cluster.x-k8s.io
+  resources:
+  - clusters
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ipam.cluster.x-k8s.io
+  resources:
+  - ipaddressclaims
+  verbs:
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - ipam.cluster.x-k8s.io
+  resources:
+  - ipaddressclaims/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - ipam.cluster.x-k8s.io
+  resources:
+  - ipaddressclaims/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ipam.cluster.x-k8s.io
+  resources:
+  - ipaddresses
   verbs:
   - create
   - delete
@@ -16,6 +62,15 @@ rules:
   - list
   - patch
   - update
+  - watch
+- apiGroups:
+  - netbox.ipam.colonel-byte.dev
+  resources:
+  - globalnetboxippools
+  - netboxippools
+  verbs:
+  - get
+  - list
   - watch
 - apiGroups:
   - netbox.ipam.colonel-byte.dev

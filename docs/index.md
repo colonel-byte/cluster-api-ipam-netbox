@@ -12,7 +12,7 @@ It is built for air-gapped and offline networks: the module is fully vendored, t
 
 ## Status
 
-Early development. The architecture and roadmap live in [`dist/PLAN.md`](https://github.com/colonel-byte/cluster-api-ipam-provider-netbox/blob/main/dist/PLAN.md); CRDs, the NetBox client, and the controllers are landing as stacked pull requests. Nothing is released yet.
+Early development. The MVP works end to end - pool resolution, atomic allocation, idempotent crash recovery, and release - against a NetBox Prefix. IPRange pools, drift correction, per-claim annotations, and metrics are planned; the architecture and roadmap live in [`dist/PLAN.md`](https://github.com/colonel-byte/cluster-api-ipam-provider-netbox/blob/main/dist/PLAN.md). Nothing is released yet.
 
 ## How it works
 
@@ -26,6 +26,51 @@ Two reconciliation loops:
 - A service-account API token with `view` on `ipam.prefix` and `view`/`add`/`change`/`delete` on `ipam.ipaddress` (see `dist/PLAN.md` §6 for constraint-scoped permissions).
 - A `capi_claim_uid` custom field (type Text) on **IPAM > IP address**, created ahead of time.
 
+## Usage
+
+Create a Secret holding the NetBox API token, a pool pointing at a NetBox Prefix, and let an infrastructure provider (or you) create `IPAddressClaim`s against it:
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: netbox-api-credentials
+stringData:
+  token: "<netbox-api-token>"
+  # ca.crt: optional PEM bundle for a private CA
+---
+apiVersion: netbox.ipam.colonel-byte.dev/v1alpha1
+kind: NetBoxIPPool
+metadata:
+  name: workload-pool
+spec:
+  netbox:
+    url: https://netbox.example.com
+    credentialsSecretRef:
+      name: netbox-api-credentials
+  selector:
+    prefix: 10.20.0.0/24
+    vrf: prod
+  gateway:
+    fromCustomField: gateway
+  allocation:
+    tags:
+      - cluster-api
+    releaseAction: delete # or "deprecate" to keep released IPs in NetBox
+---
+apiVersion: ipam.cluster.x-k8s.io/v1beta2
+kind: IPAddressClaim
+metadata:
+  name: my-machine-ip
+spec:
+  poolRef:
+    apiGroup: netbox.ipam.colonel-byte.dev
+    kind: NetBoxIPPool
+    name: workload-pool
+```
+
+The controller reserves the next available IP in the prefix, records the claim's UID in the `capi_claim_uid` custom field, and answers the claim with an `IPAddress` carrying the address, prefix length, and gateway. `GlobalNetBoxIPPool` is the cluster-scoped variant; its `credentialsSecretRef` must name an explicit `namespace`.
+
 ## Development
 
 Build and generation run through [mage](https://magefile.org/); plain Go commands work for everything else. Exclude `./magefiles/...` from bare `go build`/`go vet` - it needs mage's build tag.
@@ -35,6 +80,13 @@ go run ./magefiles/core -l                  # list every target
 go run ./magefiles/core generate:document   # regenerate docs/index.md, docs/security.md, docs/SUMMARY.md
 go run ./magefiles/core dev:vendor          # go mod tidy, then go mod vendor
 go run ./magefiles/core dev:verifyVendor    # go mod verify, then a GOPROXY=off build
+```
+
+Unit tests run with `go test -short ./...`. The controller integration suite uses [envtest](https://book.kubebuilder.io/reference/envtest) and needs its binaries staged once:
+
+```sh
+KUBEBUILDER_ASSETS=$(go run sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.25.0 use -p path) \
+  go test ./internal/controller/
 ```
 
 The build is vendored and offline by requirement: `vendor/` is committed, and a change to the dependency graph is not finished until `vendor/` is rewritten in the same change. `.github/workflows/check-go-mod.yaml` enforces it.
