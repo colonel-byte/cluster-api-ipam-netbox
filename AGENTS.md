@@ -1,3 +1,10 @@
+# Legal
+
+- All contributions to this repository must be compatible with the Apache 2.0 license.
+- Specifically (but not limited to), contributions cannot include code licensed under the terms of the GPL, AGPL or LGPL licenses.
+- Only human beings are allowed to sign the Developer Certificate of Ownership (DCO / Signed-off-by).
+- Only human beings can ever be credited within commit messages.
+
 # Working in this repository
 
 This project is a [Cluster API](https://cluster-api.sigs.k8s.io/) IPAM provider backed by [NetBox](https://netbox.dev/): a Kubernetes controller that watches CAPI `IPAddressClaim`s referencing a `NetBoxIPPool` or `GlobalNetBoxIPPool`, allocates addresses from NetBox Prefixes, and releases them on claim deletion. It is run by cluster operators on CAPI management clusters, and it is not a general NetBox client or CLI - the only interfaces are the CRDs and the controller's flags. [`README.md`](README.md) is the full pitch; [`dist/PLAN.md`](dist/PLAN.md) is the architecture document the implementation follows, including the NetBox endpoint mapping and the idempotency model (`capi_claim_uid` custom field).
@@ -161,12 +168,10 @@ Use `-` (hyphen), not `—` (em dash), wherever a hyphen reads fine.
 
 ## Commit messages
 
-Keep commit messages to a short title only - no body paragraph explaining the change. End with a `Co-Authored-By` trailer.
+Keep commit messages to a short title only - no body paragraph explaining the change.
 
 ```
 test(fuzz): add fuzz targets for cfg, clustercfg, and identify source
-
-Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
 ```
 
 ## Pull requests
