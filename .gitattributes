@@ -16,7 +16,11 @@ docs/index.md linguist-generated
 docs/security.md linguist-generated
 docs/SUMMARY.md linguist-generated
 
-# TEMPLATE: a generator added under magefiles/pkg/gen/ gets its output path listed here in the
-# same change. Check a specific file rather than reasoning about the patterns:
+# mage generate:controller (controller-gen)
+# DeepCopy methods generated from the API types. The CRD and RBAC YAML it also writes are
+# listed when they land under config/.
+api/**/zz_generated.deepcopy.go linguist-generated
+
+# Check a specific file rather than reasoning about the patterns:
 #
 #   git check-attr linguist-generated -- docs/index.md
