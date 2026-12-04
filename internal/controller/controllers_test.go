@@ -1,0 +1,224 @@
+// Copyright 2026 colonel-byte
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package controller
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	ipamv1 "sigs.k8s.io/cluster-api/api/ipam/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	v1alpha1 "github.com/colonel-byte/cluster-api-ipam-provider-netbox/api/v1alpha1"
+)
+
+const testNamespace = "default"
+
+// newPoolFixture stands up a mock NetBox plus a Secret and NetBoxIPPool
+// pointing at it, and waits for the pool to go Ready.
+func newPoolFixture(t *testing.T, name string, releaseAction string) *mockNetBox {
+	t.Helper()
+	ctx := context.Background()
+
+	mock := newMockNetBox(42, "10.20.0.0/24", map[string]any{"gateway": "10.20.0.1"})
+	t.Cleanup(mock.close)
+
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name + "-credentials",
+			Namespace: testNamespace,
+		},
+		StringData: map[string]string{"token": "test-token"},
+	}
+	require.NoError(t, k8sClient.Create(ctx, secret))
+	t.Cleanup(func() {
+		if err := k8sClient.Delete(ctx, secret); err != nil && !apierrors.IsNotFound(err) {
+			t.Errorf("deleting secret: %v", err)
+		}
+	})
+
+	pool := &v1alpha1.NetBoxIPPool{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
+			Namespace: testNamespace,
+		},
+		Spec: v1alpha1.NetBoxPoolSpec{
+			NetBox: v1alpha1.NetBoxInstance{
+				URL:                  mock.srv.URL,
+				CredentialsSecretRef: v1alpha1.SecretReference{Name: secret.Name},
+			},
+			Selector: v1alpha1.PrefixSelector{Prefix: "10.20.0.0/24"},
+			Gateway:  &v1alpha1.GatewaySpec{FromCustomField: "gateway"},
+			Allocation: v1alpha1.AllocationSpec{
+				Status:        "active",
+				Tags:          []string{"cluster-api"},
+				ReleaseAction: releaseAction,
+			},
+		},
+	}
+	require.NoError(t, k8sClient.Create(ctx, pool))
+	t.Cleanup(func() {
+		if err := k8sClient.Delete(ctx, pool); err != nil && !apierrors.IsNotFound(err) {
+			t.Errorf("deleting pool: %v", err)
+		}
+	})
+
+	require.Eventually(t, func() bool {
+		p := &v1alpha1.NetBoxIPPool{}
+		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(pool), p); err != nil {
+			return false
+		}
+		return poolIsReady(p)
+	}, 10*time.Second, 100*time.Millisecond, "pool never became Ready")
+	return mock
+}
+
+func newClaim(name, poolName string) *ipamv1.IPAddressClaim {
+	return &ipamv1.IPAddressClaim{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
+			Namespace: testNamespace,
+		},
+		Spec: ipamv1.IPAddressClaimSpec{
+			PoolRef: ipamv1.IPPoolReference{
+				APIGroup: v1alpha1.GroupVersion.Group,
+				Kind:     "NetBoxIPPool",
+				Name:     poolName,
+			},
+		},
+	}
+}
+
+func TestPoolReconciliation(t *testing.T) {
+	if testing.Short() {
+		t.Skip("envtest suite")
+	}
+	ctx := context.Background()
+	newPoolFixture(t, "pool-status", "")
+
+	p := &v1alpha1.NetBoxIPPool{}
+	require.NoError(t, k8sClient.Get(ctx, types.NamespacedName{Namespace: testNamespace, Name: "pool-status"}, p))
+	assert.Equal(t, int64(42), p.Status.ResolvedPrefixID)
+	assert.Equal(t, "10.20.0.0/24", p.Status.CIDR)
+	assert.Equal(t, "10.20.0.1", p.Status.Gateway)
+	require.NotNil(t, p.Status.Capacity)
+	assert.Equal(t, int64(254), p.Status.Capacity.Total)
+}
+
+func TestClaimAllocateAndRelease(t *testing.T) {
+	if testing.Short() {
+		t.Skip("envtest suite")
+	}
+	ctx := context.Background()
+	mock := newPoolFixture(t, "pool-alloc", "")
+
+	claim := newClaim("claim-alloc", "pool-alloc")
+	require.NoError(t, k8sClient.Create(ctx, claim))
+
+	// The claim gets an IPAddress with the first free IP from the mock.
+	address := &ipamv1.IPAddress{}
+	require.Eventually(t, func() bool {
+		return k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), address) == nil
+	}, 10*time.Second, 100*time.Millisecond, "IPAddress never created")
+	assert.Equal(t, "10.20.0.2", address.Spec.Address)
+	require.NotNil(t, address.Spec.Prefix)
+	assert.Equal(t, int32(24), *address.Spec.Prefix)
+	assert.Equal(t, "10.20.0.1", address.Spec.Gateway)
+	assert.Equal(t, "pool-alloc", address.Spec.PoolRef.Name)
+
+	// The claim's status references the address.
+	require.Eventually(t, func() bool {
+		c := &ipamv1.IPAddressClaim{}
+		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), c); err != nil {
+			return false
+		}
+		return c.Status.AddressRef.Name == address.Name
+	}, 10*time.Second, 100*time.Millisecond, "claim.status.addressRef never set")
+
+	// NetBox carries the claim UID in the idempotency custom field.
+	c := &ipamv1.IPAddressClaim{}
+	require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), c))
+	nbIP := mock.findByUID(string(c.UID))
+	require.NotNil(t, nbIP, "allocated IP not tagged with claim UID in NetBox")
+	assert.Equal(t, "10.20.0.2/24", nbIP.Address)
+
+	// Re-reconciling the claim does not allocate again: the UID lookup
+	// finds the existing NetBox IP (crash-recovery idempotency).
+	allocsBefore := mock.allocationCalls()
+	require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), c))
+	if c.Annotations == nil {
+		c.Annotations = map[string]string{}
+	}
+	c.Annotations["test/poke"] = "1"
+	require.NoError(t, k8sClient.Update(ctx, c))
+	require.Eventually(t, func() bool {
+		cc := &ipamv1.IPAddressClaim{}
+		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), cc); err != nil {
+			return false
+		}
+		return cc.Status.AddressRef.Name == address.Name
+	}, 5*time.Second, 100*time.Millisecond)
+	assert.Equal(t, allocsBefore, mock.allocationCalls(), "re-reconcile allocated a second IP")
+
+	// Deleting the claim releases the NetBox IP and removes the
+	// IPAddress; a second delete observing 404s is tolerated by design.
+	uid := string(c.UID)
+	require.NoError(t, k8sClient.Delete(ctx, claim))
+	require.Eventually(t, func() bool {
+		err := k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), &ipamv1.IPAddressClaim{})
+		return apierrors.IsNotFound(err)
+	}, 10*time.Second, 100*time.Millisecond, "claim never finished deleting")
+	assert.Nil(t, mock.findByUID(uid), "NetBox IP not released")
+	require.Eventually(t, func() bool {
+		err := k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), &ipamv1.IPAddress{})
+		return apierrors.IsNotFound(err)
+	}, 10*time.Second, 100*time.Millisecond, "IPAddress never deleted")
+}
+
+func TestClaimReleaseDeprecates(t *testing.T) {
+	if testing.Short() {
+		t.Skip("envtest suite")
+	}
+	ctx := context.Background()
+	mock := newPoolFixture(t, "pool-deprecate", "deprecate")
+
+	claim := newClaim("claim-deprecate", "pool-deprecate")
+	require.NoError(t, k8sClient.Create(ctx, claim))
+
+	require.Eventually(t, func() bool {
+		return k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), &ipamv1.IPAddress{}) == nil
+	}, 10*time.Second, 100*time.Millisecond, "IPAddress never created")
+
+	c := &ipamv1.IPAddressClaim{}
+	require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), c))
+	uid := string(c.UID)
+
+	require.NoError(t, k8sClient.Delete(ctx, claim))
+	require.Eventually(t, func() bool {
+		err := k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), &ipamv1.IPAddressClaim{})
+		return apierrors.IsNotFound(err)
+	}, 10*time.Second, 100*time.Millisecond, "claim never finished deleting")
+
+	nbIP := mock.findByUID(uid)
+	require.NotNil(t, nbIP, "deprecate must keep the NetBox IP")
+	assert.Equal(t, "deprecated", nbIP.Status["value"])
+}

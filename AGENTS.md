@@ -19,6 +19,7 @@ The operating assumption that shapes everything: this runs in air-gapped and off
 | `cmd/`                   | The controller manager's `main`, kubebuilder layout                                        |
 | `internal/controller/`   | The pool and claim reconcilers                                                             |
 | `internal/netbox/`       | The typed NetBox API client                                                                |
+| `test/crds/`             | CAPI CRD fixtures the envtest suite installs                                               |
 | `dist/PLAN.md`           | The architecture document the implementation follows                                       |
 | `magefiles/`             | The mage task runner's source - build, test, and generate targets                          |
 | `docs/`                  | The mdBook source. Generated subpaths must not be hand-edited                              |
