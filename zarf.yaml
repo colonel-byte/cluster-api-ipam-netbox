@@ -1,0 +1,32 @@
+# The air-gapped install path: one Zarf package carrying the controller image and the
+# provider's kustomization, so a management cluster with no route to ghcr.io can still be
+# given this provider. Mirrors cluster-api-addon-provider-zarf's zarf.yaml, with one
+# difference: the manifests come from Zarf running kustomize over config/default directly,
+# because that same kustomization is the only install path this repository has - there is no
+# second assembly to drift from. The image pin below and the one in
+# config/manager/kustomization.yaml are both rewritten by release-please (this file is in
+# release-please-config.json's extra-files; the trailing comments are what it looks for), so
+# the manifest cannot name a tag the package's image does not carry.
+---
+apiVersion: zarf.dev/v1beta1
+kind: ZarfPackageConfig
+metadata:
+  name: cluster-api-ipam-provider-netbox
+  description: The NetBox IPAM provider for Cluster API
+  version: 0.0.1 # x-release-please-version
+  annotations:
+    org.opencontainers.image.source: https://github.com/colonel-byte/cluster-api-ipam-provider-netbox
+components:
+  # tl;dr: the component is optional, so name it on deploy - a bare `--confirm` deploys
+  # nothing, silently.
+  - name: ipam-provider
+    optional: true
+    description: NetBoxIPPool and GlobalNetBoxIPPool CRDs and the controller, in cluster-api-ipam-provider-netbox-system
+    manifests:
+      - name: ipam-components
+        serverSideApply: auto
+        kustomize:
+          files:
+            - config/default
+    images:
+      - name: ghcr.io/colonel-byte/cluster-api-ipam-provider-netbox-controller:0.0.1 # x-release-please-version
