@@ -17,6 +17,14 @@
 
 version: 2
 
+before:
+  hooks:
+    # The two files clusterctl downloads from a release. They are the actual deliverable here -
+    # the binaries and the image below are what they point at, but clusterctl reads these. A
+    # release missing one of them installs nothing, and the error names a 404 rather than a
+    # missing file.
+    - go run ./magefiles/core release:manifests {{ .Version }}
+
 builds:
   - id: cluster-api-ipam-provider-netbox
     main: ./cmd
@@ -28,10 +36,11 @@ builds:
       - all=-l
     env:
       - CGO_ENABLED=0
+    # linux only: this manager runs as a container image in a management cluster and nowhere
+    # else. Publishing darwin or windows binaries would invite somebody to run one outside a
+    # cluster, where it has no kubeconfig and no service account.
     goos:
       - linux
-      - darwin
-      - windows
     goarch:
       - arm64
       - amd64
@@ -55,10 +64,19 @@ archives:
       {{- title .Os }}_
       {{- if eq .Arch "amd64" }}x86_64
       {{- else }}{{ .Arch }}{{ end }}
-    format_overrides:
-      - goos: windows
-        formats:
-          - zip
+
+dockers_v2:
+  - id: manager
+    ids:
+      - cluster-api-ipam-provider-netbox
+    images:
+      - ghcr.io/colonel-byte/cluster-api-ipam-provider-netbox-controller
+    tags:
+      - "{{ .Version }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    dockerfile: containers/manager/Dockerfile
 
 checksum:
   name_template: "checksums.txt"
@@ -100,10 +118,24 @@ signs:
     artifacts: archive
     stdin: "{{ .Env.COSIGN_PASSWORD }}"
 
+docker_signs:
+  - id: images
+    cmd: cosign
+    args:
+      - "sign"
+      - "--key=env://COSIGN_PRIVATE_KEY"
+      - "${artifact}@${digest}"
+      - "--yes"
+    stdin: "{{ .Env.COSIGN_PASSWORD }}"
+
 release:
   github:
     owner: colonel-byte
     name: cluster-api-ipam-provider-netbox
+  extra_files:
+    # clusterctl fetches these two by name from the release assets.
+    - glob: out/ipam-components.yaml
+    - glob: out/metadata.yaml
   name_template: "v{{ .Version }}"
   mode: append
   footer: |-
@@ -119,4 +151,10 @@ release:
 
     ```console
     cosign verify-blob --key cosign.pub --bundle cluster-api-ipam-provider-netbox_Linux_x86_64.tar.gz.sigstore.json cluster-api-ipam-provider-netbox_Linux_x86_64.tar.gz
+    ```
+
+    Verify the controller image:
+
+    ```console
+    cosign verify --key cosign.pub ghcr.io/colonel-byte/cluster-api-ipam-provider-netbox-controller:{{ .Version }}
     ```

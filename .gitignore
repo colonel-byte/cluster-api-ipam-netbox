@@ -15,6 +15,10 @@
 # mdbook build output.
 /book/
 
+# Release artifacts - `go run ./magefiles/core release:manifests` and `make docker-build`
+# write here.
+/out/
+
 # Go test and coverage artifacts.
 /coverage.out
 

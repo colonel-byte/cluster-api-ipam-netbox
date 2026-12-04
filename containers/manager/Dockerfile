@@ -12,36 +12,26 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Build the manager binary
-# Override BASE_IMAGE to build from another registry, e.g. docker.io/library/golang:1.26
-ARG BASE_IMAGE=golang:1.26
-FROM ${BASE_IMAGE} AS builder
-ARG TARGETOS
-ARG TARGETARCH
+# syntax=docker/dockerfile:1
 
-WORKDIR /workspace
-# Copy the Go Modules manifests
-COPY go.mod go.mod
-COPY go.sum go.sum
-# cache deps before building and copying source so that we don't need to re-download as much
-# and so that source changes don't invalidate our downloaded layer
-RUN go mod download
+# The controller image goreleaser's dockers_v2 block builds, mirroring
+# cluster-api-addon-provider-zarf's containers/manager/Dockerfile: the context holds prebuilt
+# binaries at ${TARGETPLATFORM}/, so this file copies rather than compiles. `make docker-build`
+# stages the same context shape for a local single-arch build.
+#
+# The digest is pinned, and Renovate owns moving it. A floating tag in a controller image is how
+# a management cluster ends up running something nobody chose.
+#
+# Chainguard static, matching the sister providers' base image: no shell, no package manager,
+# nothing to exec into. This controller reads NetBox API tokens from Secrets, so the image has
+# nothing in it that could read process memory or open a socket.
+FROM cgr.dev/chainguard/static:latest@sha256:599c3cd7597b84aa149c4282beecc8c6d4e1cb5c95dc8d982e70cd0a2a9147a2
 
-# Copy the Go source (relies on .dockerignore to filter)
-COPY . .
+ARG TARGETPLATFORM
 
-# Build
-# the GOARCH has no default value to allow the binary to be built according to the host where the command
-# was called. For example, if we call make docker-build in a local env which has the Apple Silicon M1 SO
-# the docker BUILDPLATFORM arg will be linux/arm64 when for Apple x86 it will be linux/amd64. Therefore,
-# by leaving it empty we can ensure that the container and binary shipped on it will have the same platform.
-RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -a -o manager cmd/main.go
+# Renamed to /manager so the deployment's command does not carry the project name.
+COPY ${TARGETPLATFORM}/cluster-api-ipam-provider-netbox /manager
 
-# Use distroless as minimal base image to package the manager binary
-# Refer to https://github.com/GoogleContainerTools/distroless for more details
-FROM gcr.io/distroless/static:nonroot
-WORKDIR /
-COPY --from=builder /workspace/manager .
 USER 65532:65532
 
 ENTRYPOINT ["/manager"]
