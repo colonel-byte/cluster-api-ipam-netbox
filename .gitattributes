@@ -17,9 +17,12 @@ docs/security.md linguist-generated
 docs/SUMMARY.md linguist-generated
 
 # mage generate:controller (controller-gen)
-# DeepCopy methods generated from the API types. The CRD and RBAC YAML it also writes are
-# listed when they land under config/.
+# DeepCopy methods generated from the API types, the CRDs rendered from their markers, and the
+# manager ClusterRole rendered from the kubebuilder RBAC markers. The rest of config/ is
+# hand-maintained kustomize and stays unmarked.
 api/**/zz_generated.deepcopy.go linguist-generated
+config/crd/bases/** linguist-generated
+config/rbac/role.yaml linguist-generated
 
 # Check a specific file rather than reasoning about the patterns:
 #

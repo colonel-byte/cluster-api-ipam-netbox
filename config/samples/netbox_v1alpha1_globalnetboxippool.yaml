@@ -1,0 +1,21 @@
+apiVersion: netbox.ipam.colonel-byte.dev/v1alpha1
+kind: GlobalNetBoxIPPool
+metadata:
+  labels:
+    app.kubernetes.io/name: cluster-api-ipam-provider-netbox
+    app.kubernetes.io/managed-by: kustomize
+  name: globalnetboxippool-sample
+spec:
+  netbox:
+    url: https://netbox.example.com
+    credentialsSecretRef:
+      name: netbox-api-credentials
+      namespace: cluster-api-ipam-provider-netbox-system
+  selector:
+    prefix: 10.30.0.0/24
+  gateway:
+    fromCustomField: gateway
+  allocation:
+    releaseAction: deprecate
+    tags:
+      - cluster-api
