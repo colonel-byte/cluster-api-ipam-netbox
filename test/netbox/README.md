@@ -27,6 +27,21 @@ The superuser is `admin` / `admin`. The API credential depends on the version, b
 
 The provider's NetBox client supports both - set its `AuthScheme` to `Token` or `Bearer` accordingly. On the v2-token versions, v4.6+ images provision the token from `SUPERUSER_API_TOKEN`/`SUPERUSER_API_KEY`; the v4.5 image ignores the key, so its version file adds the `token-seed` one-shot from `compose.common.yaml` to create the same token deterministically. These are hard-coded, published test credentials for a throwaway local container - never reuse them anywhere real.
 
+## Running the integration tests
+
+The client integration tests in `internal/netbox/integration_test.go` run against whichever stack is up, selected by environment; they skip silently without `NETBOX_TEST_URL`, so `go test -short ./...` is unaffected.
+
+```sh
+docker compose -f test/netbox/v4.7/compose.yaml up --wait
+NETBOX_TEST_URL=http://localhost:8080 \
+NETBOX_TEST_TOKEN=nbt_testtesttest.0123456789abcdef0123456789abcdef01234567 \
+NETBOX_TEST_AUTH_SCHEME=Bearer \
+  go test -run TestIntegration -count=1 ./internal/netbox/
+docker compose -f test/netbox/v4.7/compose.yaml down
+```
+
+For v4.2-v4.4 use `NETBOX_TEST_AUTH_SCHEME=Token` and the classic token from the table above. The tests stage their own prerequisites (the `capi_claim_uid` custom field and dedicated TEST-NET prefixes) through the API and clean up the prefixes afterwards, so a stack can be reused across runs.
+
 ## What the compose files do not do
 
 They do not create the `capi_claim_uid` custom field, tags, or test prefixes. Those are the NetBox-side prerequisites an admin stages in production, and tests should stage them the same way - through the API, against the documented procedure - so the tests also prove the procedure.
