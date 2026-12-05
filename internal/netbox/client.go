@@ -81,6 +81,9 @@ type Config struct {
 	// HTTPClient carries TLS configuration and timeout; http.DefaultClient
 	// when nil.
 	HTTPClient *http.Client
+	// OnAPIResponse, when non-nil, observes every NetBox response (for
+	// metrics); transport failures that produce no response are not seen.
+	OnAPIResponse func(method string, statusCode int)
 }
 
 // HTTPClient implements Client against a real NetBox instance.
@@ -137,6 +140,9 @@ func (c *HTTPClient) do(ctx context.Context, method, path string, query url.Valu
 	resp, err := c.cfg.HTTPClient.Do(req)
 	if err != nil {
 		return err
+	}
+	if c.cfg.OnAPIResponse != nil {
+		c.cfg.OnAPIResponse(method, resp.StatusCode)
 	}
 	defer func() {
 		if cerr := resp.Body.Close(); cerr != nil && err == nil {

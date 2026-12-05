@@ -556,3 +556,29 @@ func TestRangeCapacity(t *testing.T) {
 	assert.Equal(t, int64(8), capacity.Used)
 	assert.Equal(t, int64(2), capacity.Available)
 }
+
+func TestOnAPIResponseHook(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(t, w, 404, map[string]any{"detail": "Not found."})
+	}))
+	t.Cleanup(srv.Close)
+
+	type call struct {
+		method string
+		code   int
+	}
+	var calls []call
+	c, err := New(Config{
+		BaseURL: srv.URL,
+		Token:   "secret",
+		OnAPIResponse: func(method string, statusCode int) {
+			calls = append(calls, call{method: method, code: statusCode})
+		},
+	})
+	require.NoError(t, err)
+
+	_, err = c.ResolveIPRange(context.Background(), 1)
+	require.ErrorIs(t, err, ErrNotFound)
+	require.Len(t, calls, 1)
+	assert.Equal(t, call{method: http.MethodGet, code: 404}, calls[0])
+}
