@@ -1,0 +1,24 @@
+# NetBox v4.2 for integration testing. Everything but the image tag lives in
+# ../compose.common.yaml - see ../README.md for usage and credentials.
+#
+#   docker compose -f test/netbox/v4.2/compose.yaml up --wait
+services:
+  netbox:
+    extends:
+      file: ../compose.common.yaml
+      service: netbox
+    image: docker.io/netboxcommunity/netbox:v4.2.9@sha256:7bf0eb72ba8079ebbc053f0d324654b3482bafde2f34ff07fa6777533171c337
+    # `extends` cannot carry depends_on, so it is restated per version file.
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  postgres:
+    extends:
+      file: ../compose.common.yaml
+      service: postgres
+  redis:
+    extends:
+      file: ../compose.common.yaml
+      service: redis

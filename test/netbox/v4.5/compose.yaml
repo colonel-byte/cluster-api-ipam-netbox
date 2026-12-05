@@ -1,0 +1,35 @@
+# NetBox v4.5 for integration testing. Everything but the image tag lives in
+# ../compose.common.yaml - see ../README.md for usage and credentials.
+#
+#   docker compose -f test/netbox/v4.5/compose.yaml up --wait
+services:
+  netbox:
+    extends:
+      file: ../compose.common.yaml
+      service: netbox
+    image: docker.io/netboxcommunity/netbox:v4.5.10@sha256:3b053a0bd29d8a91e240bfe672d001d8e679b31cf0bea30f9c079fc76bdc1e54
+    # `extends` cannot carry depends_on, so it is restated per version file.
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  # The v4.5-era image ignores SUPERUSER_API_KEY and mints the v2 token with a random
+  # key, so this one-shot seeds the deterministic token the README documents. Newer
+  # images (v4.6+) honor the variable and need no seeder.
+  token-seed:
+    extends:
+      file: ../compose.common.yaml
+      service: token-seed
+    image: docker.io/netboxcommunity/netbox:v4.5.10@sha256:3b053a0bd29d8a91e240bfe672d001d8e679b31cf0bea30f9c079fc76bdc1e54
+    depends_on:
+      netbox:
+        condition: service_healthy
+  postgres:
+    extends:
+      file: ../compose.common.yaml
+      service: postgres
+  redis:
+    extends:
+      file: ../compose.common.yaml
+      service: redis
