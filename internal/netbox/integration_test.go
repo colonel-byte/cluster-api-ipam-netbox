@@ -227,3 +227,58 @@ func TestIntegrationAuth(t *testing.T) {
 		t.Fatalf("request with bad token: want IsAuth, got %v", err)
 	}
 }
+
+// TestIntegrationDriftCorrection drifts an allocated IP out of band the way
+// an operator editing NetBox would, then checks Matches detects it and
+// UpdateIP restores every managed field - including clearing a dns_name the
+// desired state does not set.
+func TestIntegrationDriftCorrection(t *testing.T) {
+	c := integrationClient(t)
+	ctx := context.Background()
+	ensureClaimUIDField(ctx, t, c)
+	prefix := stagePrefix(ctx, t, c, "192.0.2.16/29")
+
+	uid := fmt.Sprintf("it-drift-%d", time.Now().UnixNano())
+	desired := NewAllocateIPRequest("active", "", "capi drift test", nil, map[string]any{
+		c.cfg.ClaimUIDField: uid,
+	})
+	ip, err := c.AllocateNextIP(ctx, prefix.ID, desired)
+	if err != nil {
+		t.Fatalf("AllocateNextIP: %v", err)
+	}
+	if !desired.Matches(ip) {
+		t.Fatalf("freshly allocated IP does not match desired state: %+v", ip)
+	}
+
+	// Drift it out of band.
+	patch := map[string]any{
+		"status":      "reserved",
+		"dns_name":    "edited-by-hand.example.com",
+		"description": "edited by hand",
+	}
+	if err := c.do(ctx, http.MethodPatch, fmt.Sprintf("/api/ipam/ip-addresses/%d/", ip.ID), nil, patch, nil); err != nil {
+		t.Fatalf("out-of-band PATCH: %v", err)
+	}
+
+	drifted, err := c.FindIPByClaimUID(ctx, uid)
+	if err != nil {
+		t.Fatalf("FindIPByClaimUID after drift: %v", err)
+	}
+	if desired.Matches(drifted) {
+		t.Fatalf("Matches missed the drift: %+v", drifted)
+	}
+
+	corrected, err := c.UpdateIP(ctx, drifted.ID, desired)
+	if err != nil {
+		t.Fatalf("UpdateIP: %v", err)
+	}
+	if !desired.Matches(corrected) {
+		t.Fatalf("IP still drifted after UpdateIP: %+v", corrected)
+	}
+	if corrected.DNSName != "" {
+		t.Fatalf("dns_name not cleared: %q", corrected.DNSName)
+	}
+	if corrected.CustomFields[c.cfg.ClaimUIDField] != uid {
+		t.Fatalf("claim UID lost in update: %+v", corrected.CustomFields)
+	}
+}

@@ -10,14 +10,14 @@ It is built for air-gapped and offline networks: the module is fully vendored, t
 
 ## Status
 
-Early development. The MVP works end to end - pool resolution, atomic allocation, idempotent crash recovery, and release - against a NetBox Prefix. IPRange pools, drift correction, per-claim annotations, and metrics are planned. Nothing is released yet.
+Early development. The MVP works end to end - pool resolution, atomic allocation, idempotent crash recovery, drift correction, and release - against a NetBox Prefix. IPRange pools, per-claim annotations, and metrics are planned. Nothing is released yet.
 
 ## How it works
 
 Two reconciliation loops:
 
 1. **Pool reconciler** (`NetBoxIPPool`, namespaced; `GlobalNetBoxIPPool`, cluster-scoped): validates NetBox credentials, resolves the target NetBox Prefix, resolves the gateway, and reports capacity and health in `.status`.
-2. **Claim reconciler**: watches CAPI `IPAddressClaim`s referencing NetBox pools, reserves the next available IP via NetBox's atomic `available-ips` endpoint, creates the Kubernetes `IPAddress`, and deletes (or deprecates) the NetBox IP when the claim goes away. A `capi_claim_uid` custom field on the NetBox IP makes allocation idempotent across controller restarts.
+2. **Claim reconciler**: watches CAPI `IPAddressClaim`s referencing NetBox pools, reserves the next available IP via NetBox's atomic `available-ips` endpoint, creates the Kubernetes `IPAddress`, corrects out-of-band NetBox edits to the IP's managed fields (status, DNS name, description, tags) on later reconciles, and deletes (or deprecates) the NetBox IP when the claim goes away. A `capi_claim_uid` custom field on the NetBox IP makes allocation idempotent across controller restarts.
 
 ### NetBox prerequisites
 

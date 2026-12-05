@@ -222,3 +222,41 @@ func TestClaimReleaseDeprecates(t *testing.T) {
 	require.NotNil(t, nbIP, "deprecate must keep the NetBox IP")
 	assert.Equal(t, "deprecated", nbIP.Status["value"])
 }
+
+func TestClaimDriftCorrected(t *testing.T) {
+	if testing.Short() {
+		t.Skip("envtest suite")
+	}
+	ctx := context.Background()
+	mock := newPoolFixture(t, "pool-drift", "")
+
+	claim := newClaim("claim-drift", "pool-drift")
+	require.NoError(t, k8sClient.Create(ctx, claim))
+	require.Eventually(t, func() bool {
+		return k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), &ipamv1.IPAddress{}) == nil
+	}, 10*time.Second, 100*time.Millisecond, "IPAddress never created")
+
+	c := &ipamv1.IPAddressClaim{}
+	require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), c))
+	uid := string(c.UID)
+
+	// Drift the NetBox IP out of band: status, dns_name, and tags.
+	require.True(t, mock.mutateIP(uid, func(ip *mockIP) {
+		ip.Status = map[string]any{"value": "reserved"}
+		ip.DNSName = "edited-by-hand.example.com"
+		ip.Tags = nil
+	}))
+
+	// Poke the claim so it reconciles again.
+	c.Annotations = map[string]string{"test/poke": "drift"}
+	require.NoError(t, k8sClient.Update(ctx, c))
+
+	require.Eventually(t, func() bool {
+		ip := mock.findByUID(uid)
+		return ip != nil &&
+			ip.Status["value"] == "active" &&
+			ip.DNSName == "" &&
+			len(ip.Tags) == 1 && ip.Tags[0]["name"] == "cluster-api"
+	}, 10*time.Second, 100*time.Millisecond, "drifted NetBox IP never corrected")
+	assert.NotNil(t, mock.findByUID(uid), "drift correction must not reallocate")
+}
