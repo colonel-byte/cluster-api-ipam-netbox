@@ -7,7 +7,7 @@
 
 # Working in this repository
 
-This project is a [Cluster API](https://cluster-api.sigs.k8s.io/) IPAM provider backed by [NetBox](https://netbox.dev/): a Kubernetes controller that watches CAPI `IPAddressClaim`s referencing a `NetBoxIPPool` or `GlobalNetBoxIPPool`, allocates addresses from NetBox Prefixes, and releases them on claim deletion. It is run by cluster operators on CAPI management clusters, and it is not a general NetBox client or CLI - the only interfaces are the CRDs and the controller's flags. [`README.md`](README.md) is the full pitch; [`dist/PLAN.md`](dist/PLAN.md) is the architecture document the implementation follows, including the NetBox endpoint mapping and the idempotency model (`capi_claim_uid` custom field).
+This project is a [Cluster API](https://cluster-api.sigs.k8s.io/) IPAM provider backed by [NetBox](https://netbox.dev/): a Kubernetes controller that watches CAPI `IPAddressClaim`s referencing a `NetBoxIPPool` or `GlobalNetBoxIPPool`, allocates addresses from NetBox Prefixes, and releases them on claim deletion. It is run by cluster operators on CAPI management clusters, and it is not a general NetBox client or CLI - the only interfaces are the CRDs and the controller's flags. [`README.md`](README.md) is the full pitch.
 
 The operating assumption that shapes everything: this runs in air-gapped and offline networks. The build must succeed with no module proxy (`vendor/` is committed, `GOPROXY=off` is the release invocation), and at runtime the controller reaches only the Kubernetes API server and the NetBox API named in a pool's spec. NetBox-side prerequisites (the `capi_claim_uid` custom field, tags, a scoped service-account token) are staged by an admin ahead of time - the controller never creates them.
 
@@ -20,7 +20,6 @@ The operating assumption that shapes everything: this runs in air-gapped and off
 | `internal/controller/`   | The pool and claim reconcilers                                                             |
 | `internal/netbox/`       | The typed NetBox API client                                                                |
 | `test/crds/`             | CAPI CRD fixtures the envtest suite installs                                               |
-| `dist/PLAN.md`           | The architecture document the implementation follows                                       |
 | `magefiles/`             | The mage task runner's source - build, test, and generate targets                          |
 | `docs/`                  | The mdBook source. Generated subpaths must not be hand-edited                              |
 | `docs/agent/choice-*.md` | Records of non-obvious decisions and the tradeoffs behind them - read before reversing one |
