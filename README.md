@@ -10,7 +10,7 @@ It is built for air-gapped and offline networks: the module is fully vendored, t
 
 ## Status
 
-Early development. The MVP works end to end - pool resolution, atomic allocation, idempotent crash recovery, and release - against a NetBox Prefix. IPRange pools, drift correction, per-claim annotations, and metrics are planned; the architecture and roadmap live in [`dist/PLAN.md`](https://github.com/colonel-byte/cluster-api-ipam-provider-netbox/blob/main/dist/PLAN.md). Nothing is released yet.
+Early development. The MVP works end to end - pool resolution, atomic allocation, idempotent crash recovery, and release - against a NetBox Prefix. IPRange pools, drift correction, per-claim annotations, and metrics are planned. Nothing is released yet.
 
 ## How it works
 
@@ -21,7 +21,7 @@ Two reconciliation loops:
 
 ### NetBox prerequisites
 
-- A service-account API token with `view` on `ipam.prefix` and `view`/`add`/`change`/`delete` on `ipam.ipaddress` (see `dist/PLAN.md` §6 for constraint-scoped permissions).
+- A service-account API token with `view` on `ipam.prefix` and `view`/`add`/`change`/`delete` on `ipam.ipaddress`.
 - A `capi_claim_uid` custom field (type Text) on **IPAM > IP address**, created ahead of time.
 
 ## Installation
