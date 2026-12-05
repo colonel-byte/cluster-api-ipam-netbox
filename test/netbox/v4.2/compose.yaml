@@ -7,7 +7,7 @@ services:
     extends:
       file: ../compose.common.yaml
       service: netbox
-    image: docker.io/netboxcommunity/netbox:v4.2.9@sha256:7bf0eb72ba8079ebbc053f0d324654b3482bafde2f34ff07fa6777533171c337
+    image: docker.io/netboxcommunity/netbox:v4.7.6@sha256:3e315db3ce2ad16def89aabcd1a7cad75d17d36b91d502b18633ee616c355477
     # `extends` cannot carry depends_on, so it is restated per version file.
     depends_on:
       postgres:
