@@ -139,6 +139,13 @@ spec:
               selector:
                 description: selector locates the NetBox Prefix to allocate from.
                 properties:
+                  ipRangeID:
+                    description: |-
+                      ipRangeID is the NetBox IP Range primary key; the pool then
+                      allocates from that range instead of a prefix. Mutually exclusive
+                      with prefixID and prefix.
+                    format: int64
+                    type: integer
                   prefix:
                     description: prefix is the CIDR to look up, e.g. "10.20.0.0/24".
                     type: string
@@ -187,7 +194,9 @@ spec:
                 - used
                 type: object
               cidr:
-                description: cidr is the resolved prefix's CIDR.
+                description: |-
+                  cidr is the resolved prefix's CIDR; for an IP Range pool it is the
+                  subnet the range's addresses carry.
                 type: string
               conditions:
                 description: 'conditions report pool health: Ready, NetBoxReachable,
@@ -253,6 +262,11 @@ spec:
               gateway:
                 description: gateway is the resolved gateway address.
                 type: string
+              resolvedIPRangeID:
+                description: resolvedIPRangeID is the NetBox IP Range the selector
+                  resolved to.
+                format: int64
+                type: integer
               resolvedPrefixID:
                 description: resolvedPrefixID is the NetBox Prefix the selector resolved
                   to.

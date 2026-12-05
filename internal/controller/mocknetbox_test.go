@@ -48,6 +48,12 @@ type mockNetBox struct {
 	prefixCIDR   string
 	customFields map[string]any
 
+	// rangeID, when non-zero, also serves an IP range start..end whose
+	// addresses carry prefixCIDR's mask.
+	rangeID    int64
+	rangeStart netip.Addr
+	rangeEnd   netip.Addr
+
 	nextIP     netip.Addr
 	nextID     int64
 	ips        map[int64]*mockIP
@@ -66,6 +72,37 @@ func newMockNetBox(prefixID int64, cidr string, customFields map[string]any) *mo
 	}
 	m.srv = httptest.NewServer(http.HandlerFunc(m.handle))
 	return m
+}
+
+// newMockNetBoxWithRange is newMockNetBox plus an IP range start..end inside
+// the prefix; allocations start at the range's first address.
+func newMockNetBoxWithRange(prefixID, rangeID int64, cidr, start, end string, customFields map[string]any) *mockNetBox {
+	m := newMockNetBox(prefixID, cidr, customFields)
+	m.rangeID = rangeID
+	m.rangeStart = netip.MustParseAddr(start)
+	m.rangeEnd = netip.MustParseAddr(end)
+	m.nextIP = m.rangeStart
+	return m
+}
+
+// rangeSize counts the addresses in start..end inclusive.
+func (m *mockNetBox) rangeSize() int64 {
+	n := int64(1)
+	for a := m.rangeStart; a != m.rangeEnd; a = a.Next() {
+		n++
+	}
+	return n
+}
+
+func (m *mockNetBox) rangeJSON() map[string]any {
+	bits := netip.MustParsePrefix(m.prefixCIDR).Bits()
+	return map[string]any{
+		"id":            m.rangeID,
+		"start_address": fmt.Sprintf("%s/%d", m.rangeStart, bits),
+		"end_address":   fmt.Sprintf("%s/%d", m.rangeEnd, bits),
+		"size":          m.rangeSize(),
+		"custom_fields": m.customFields,
+	}
 }
 
 func (m *mockNetBox) prefixJSON() map[string]any {
@@ -163,6 +200,49 @@ func (m *mockNetBox) handle(w http.ResponseWriter, r *http.Request) {
 		m.allocCalls++
 		m.nextID++
 		bits := netip.MustParsePrefix(m.prefixCIDR).Bits()
+		ip := &mockIP{
+			ID:           m.nextID,
+			Address:      fmt.Sprintf("%s/%d", m.nextIP, bits),
+			Status:       map[string]any{"value": req.Status},
+			DNSName:      req.DNSName,
+			Description:  req.Description,
+			Tags:         req.Tags,
+			CustomFields: req.CustomFields,
+		}
+		m.nextIP = m.nextIP.Next()
+		m.ips[ip.ID] = ip
+		writeJSON(201, ip)
+
+	case m.rangeID != 0 && r.URL.Path == fmt.Sprintf("/api/ipam/ip-ranges/%d/", m.rangeID):
+		writeJSON(200, m.rangeJSON())
+
+	case m.rangeID != 0 && r.URL.Path == fmt.Sprintf("/api/ipam/ip-ranges/%d/available-ips/", m.rangeID):
+		bits := netip.MustParsePrefix(m.prefixCIDR).Bits()
+		if r.Method == http.MethodGet {
+			var avail []any
+			for a := m.nextIP; m.rangeEnd.Next() != a; a = a.Next() {
+				avail = append(avail, map[string]any{"address": fmt.Sprintf("%s/%d", a, bits)})
+			}
+			writeJSON(200, avail)
+			return
+		}
+		var req struct {
+			Status       string           `json:"status"`
+			DNSName      string           `json:"dns_name"`
+			Description  string           `json:"description"`
+			Tags         []map[string]any `json:"tags"`
+			CustomFields map[string]any   `json:"custom_fields"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(400, map[string]any{"detail": err.Error()})
+			return
+		}
+		if m.rangeEnd.Less(m.nextIP) {
+			writeJSON(409, map[string]any{"detail": "No available IPs"})
+			return
+		}
+		m.allocCalls++
+		m.nextID++
 		ip := &mockIP{
 			ID:           m.nextID,
 			Address:      fmt.Sprintf("%s/%d", m.nextIP, bits),

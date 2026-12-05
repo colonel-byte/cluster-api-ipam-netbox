@@ -17,6 +17,8 @@ package controller
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/netip"
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -74,28 +76,66 @@ func reconcilePool(ctx context.Context, c client.Client, p pool, secretDefaultNa
 		return notReady("CredentialsError", err)
 	}
 
-	prefix, err := nb.ResolvePrefix(ctx, prefixSelectorOf(spec))
-	if err != nil {
-		reachable := !netbox.IsAuth(err) && !netbox.IsRetryable(err)
-		setCondition(v1alpha1.ConditionNetBoxReachable, reachable, "ResolvePrefix", err.Error())
-		setCondition(v1alpha1.ConditionPoolResolved, false, "ResolvePrefix", err.Error())
-		return notReady("PrefixNotResolved", err)
+	// The selector names either a prefix or an IP range; both resolve to
+	// the same status shape (an ID, a CIDR for the mask, custom fields for
+	// the gateway, and a capacity).
+	var (
+		resolvedPrefixID, resolvedRangeID int64
+		cidr                              string
+		customFields                      map[string]any
+		capacity                          *netbox.Capacity
+	)
+	if rangeID := spec.Selector.IPRangeID; rangeID != 0 {
+		if spec.Selector.PrefixID != 0 || spec.Selector.Prefix != "" {
+			err := errors.New("selector sets ipRangeID together with prefixID or prefix; they are mutually exclusive")
+			setCondition(v1alpha1.ConditionPoolResolved, false, "SelectorInvalid", err.Error())
+			return notReady("SelectorInvalid", err)
+		}
+		rng, err := nb.ResolveIPRange(ctx, rangeID)
+		if err != nil {
+			reachable := !netbox.IsAuth(err) && !netbox.IsRetryable(err)
+			setCondition(v1alpha1.ConditionNetBoxReachable, reachable, "ResolveIPRange", err.Error())
+			setCondition(v1alpha1.ConditionPoolResolved, false, "ResolveIPRange", err.Error())
+			return notReady("IPRangeNotResolved", err)
+		}
+		start, err := netip.ParsePrefix(rng.StartAddress)
+		if err != nil {
+			return notReady("IPRangeNotResolved", fmt.Errorf("ip range %d has unparsable start address %q: %w", rng.ID, rng.StartAddress, err))
+		}
+		resolvedRangeID = rng.ID
+		cidr = start.Masked().String()
+		customFields = rng.CustomFields
+		capacity, err = nb.RangeCapacity(ctx, rng)
+		if err != nil {
+			return notReady("CapacityUnavailable", err)
+		}
+	} else {
+		prefix, err := nb.ResolvePrefix(ctx, prefixSelectorOf(spec))
+		if err != nil {
+			reachable := !netbox.IsAuth(err) && !netbox.IsRetryable(err)
+			setCondition(v1alpha1.ConditionNetBoxReachable, reachable, "ResolvePrefix", err.Error())
+			setCondition(v1alpha1.ConditionPoolResolved, false, "ResolvePrefix", err.Error())
+			return notReady("PrefixNotResolved", err)
+		}
+		resolvedPrefixID = prefix.ID
+		cidr = prefix.Prefix
+		customFields = prefix.CustomFields
+		capacity, err = nb.PrefixCapacity(ctx, prefix)
+		if err != nil {
+			return notReady("CapacityUnavailable", err)
+		}
 	}
 	setCondition(v1alpha1.ConditionNetBoxReachable, true, "Reachable", "NetBox API answered")
-	setCondition(v1alpha1.ConditionPoolResolved, true, "Resolved", "selector matched exactly one prefix")
+	setCondition(v1alpha1.ConditionPoolResolved, true, "Resolved", "selector matched exactly one prefix or range")
 
-	gateway, err := resolveGateway(spec, prefix)
+	gateway, err := resolveGateway(spec, customFields)
 	if err != nil {
 		return notReady("GatewayNotResolved", err)
 	}
 
-	capacity, err := nb.PrefixCapacity(ctx, prefix)
-	if err != nil {
-		return notReady("CapacityUnavailable", err)
-	}
-
-	st.ResolvedPrefixID = prefix.ID
-	st.CIDR = prefix.Prefix
+	st.ResolvedPrefixID = resolvedPrefixID
+	st.ResolvedIPRangeID = resolvedRangeID
+	st.CIDR = cidr
 	st.Gateway = gateway
 	st.Capacity = &v1alpha1.PoolCapacity{
 		Total:     capacity.Total,

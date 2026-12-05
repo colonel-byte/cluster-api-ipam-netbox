@@ -19,7 +19,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"strconv"
 	"sync"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -191,8 +190,8 @@ func (h *netboxClaimHandler) EnsureAddress(ctx context.Context, address *ipamv1.
 		return nil, err
 	}
 
-	// One allocation at a time per pool prefix.
-	mu := lockForPool(spec.NetBox.URL + "#" + strconv.FormatInt(st.ResolvedPrefixID, 10))
+	// One allocation at a time per pool prefix or range.
+	mu := lockForPool(fmt.Sprintf("%s#p%d#r%d", spec.NetBox.URL, st.ResolvedPrefixID, st.ResolvedIPRangeID))
 	mu.Lock()
 	defer mu.Unlock()
 
@@ -229,11 +228,21 @@ func (h *netboxClaimHandler) EnsureAddress(ctx context.Context, address *ipamv1.
 // next-available otherwise.
 func (h *netboxClaimHandler) reserveIP(ctx context.Context, nb netbox.Client, desired netbox.AllocateIPRequest) (*netbox.IPAddress, error) {
 	st := h.pool.PoolStatus()
-	exact, err := h.exactAddress(ctx)
+	var rng *netbox.IPRange
+	if st.ResolvedIPRangeID != 0 {
+		var err error
+		if rng, err = nb.ResolveIPRange(ctx, st.ResolvedIPRangeID); err != nil {
+			return nil, err
+		}
+	}
+	exact, err := h.exactAddress(ctx, rng)
 	if err != nil {
 		return nil, err
 	}
 	if exact == "" {
+		if rng != nil {
+			return nb.AllocateNextIPFromRange(ctx, rng.ID, desired)
+		}
 		return nb.AllocateNextIP(ctx, st.ResolvedPrefixID, desired)
 	}
 	// The address is pinned. If it already exists in NetBox it does not
@@ -244,13 +253,19 @@ func (h *netboxClaimHandler) reserveIP(ctx context.Context, nb netbox.Client, de
 	} else if !errors.Is(err, netbox.ErrNotFound) {
 		return nil, err
 	}
+	var vrfRef *netbox.Prefix
 	var vrfID *int64
-	prefix, err := nb.ResolvePrefix(ctx, netbox.PrefixSelector{PrefixID: st.ResolvedPrefixID})
-	if err != nil {
-		return nil, err
-	}
-	if prefix.VRF != nil {
-		vrfID = &prefix.VRF.ID
+	if rng != nil {
+		if rng.VRF != nil {
+			vrfID = &rng.VRF.ID
+		}
+	} else {
+		if vrfRef, err = nb.ResolvePrefix(ctx, netbox.PrefixSelector{PrefixID: st.ResolvedPrefixID}); err != nil {
+			return nil, err
+		}
+		if vrfRef.VRF != nil {
+			vrfID = &vrfRef.VRF.ID
+		}
 	}
 	return nb.ReserveSpecificIP(ctx, exact, vrfID, desired)
 }
@@ -259,8 +274,9 @@ func (h *netboxClaimHandler) reserveIP(ctx context.Context, nb netbox.Client, de
 // claim must land on: the ip-address annotation when set, else the address a
 // previous reconcile already handed to the claim's IPAddress - which is the
 // crash-recovery case where the NetBox IP was deleted out of band. Empty
-// means next-available.
-func (h *netboxClaimHandler) exactAddress(ctx context.Context) (string, error) {
+// means next-available. rng is non-nil for an IP Range pool and bounds the
+// annotation check.
+func (h *netboxClaimHandler) exactAddress(ctx context.Context, rng *netbox.IPRange) (string, error) {
 	pfx, err := netip.ParsePrefix(h.pool.PoolStatus().CIDR)
 	if err != nil {
 		return "", fmt.Errorf("pool %s has unparsable resolved cidr %q: %w", h.pool.GetName(), h.pool.PoolStatus().CIDR, err)
@@ -270,7 +286,16 @@ func (h *netboxClaimHandler) exactAddress(ctx context.Context) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("annotation %s=%q: %w", ipAddressAnnotation, v, err)
 		}
-		if !pfx.Contains(a) {
+		if rng != nil {
+			start, serr := netip.ParsePrefix(rng.StartAddress)
+			end, eerr := netip.ParsePrefix(rng.EndAddress)
+			if serr != nil || eerr != nil {
+				return "", fmt.Errorf("ip range %d has unparsable bounds %q-%q", rng.ID, rng.StartAddress, rng.EndAddress)
+			}
+			if a.Compare(start.Addr()) < 0 || a.Compare(end.Addr()) > 0 {
+				return "", fmt.Errorf("annotation %s=%q is outside the pool range %s-%s", ipAddressAnnotation, v, start.Addr(), end.Addr())
+			}
+		} else if !pfx.Contains(a) {
 			return "", fmt.Errorf("annotation %s=%q is outside the pool prefix %s", ipAddressAnnotation, v, pfx)
 		}
 		return fmt.Sprintf("%s/%d", a, pfx.Bits()), nil

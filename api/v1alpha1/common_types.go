@@ -55,13 +55,19 @@ type SecretReference struct {
 	Namespace string `json:"namespace,omitempty"`
 }
 
-// PrefixSelector locates exactly one NetBox Prefix. Set prefixID, or prefix
-// plus optional narrowing filters; a selector matching zero or several
-// prefixes makes the pool not Ready.
+// PrefixSelector locates exactly one NetBox Prefix or IP Range. Set
+// prefixID, ipRangeID, or prefix plus optional narrowing filters; a selector
+// matching zero or several prefixes makes the pool not Ready.
 type PrefixSelector struct {
 	// prefixID is the NetBox Prefix primary key.
 	// +optional
 	PrefixID int64 `json:"prefixID,omitempty"`
+
+	// ipRangeID is the NetBox IP Range primary key; the pool then
+	// allocates from that range instead of a prefix. Mutually exclusive
+	// with prefixID and prefix.
+	// +optional
+	IPRangeID int64 `json:"ipRangeID,omitempty"`
 
 	// prefix is the CIDR to look up, e.g. "10.20.0.0/24".
 	// +optional
@@ -160,7 +166,12 @@ type NetBoxPoolStatus struct {
 	// +optional
 	ResolvedPrefixID int64 `json:"resolvedPrefixID,omitempty"`
 
-	// cidr is the resolved prefix's CIDR.
+	// resolvedIPRangeID is the NetBox IP Range the selector resolved to.
+	// +optional
+	ResolvedIPRangeID int64 `json:"resolvedIPRangeID,omitempty"`
+
+	// cidr is the resolved prefix's CIDR; for an IP Range pool it is the
+	// subnet the range's addresses carry.
 	// +optional
 	CIDR string `json:"cidr,omitempty"`
 

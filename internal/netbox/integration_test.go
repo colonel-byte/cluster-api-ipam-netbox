@@ -320,3 +320,79 @@ func TestIntegrationSpecificIP(t *testing.T) {
 		t.Fatalf("claim UID lookup after specific reserve: ip=%v err=%v", byUID, err)
 	}
 }
+
+// stageRange creates a prefix plus an IP range inside it and removes both,
+// and any IPs allocated meanwhile, when the test ends.
+func stageRange(ctx context.Context, t *testing.T, c *HTTPClient, cidr, start, end string) *IPRange {
+	t.Helper()
+	stagePrefix(ctx, t, c, cidr)
+	var created IPRange
+	body := map[string]any{
+		"start_address": start,
+		"end_address":   end,
+		"status":        "active",
+	}
+	if err := c.do(ctx, http.MethodPost, "/api/ipam/ip-ranges/", nil, body, &created); err != nil {
+		t.Fatalf("create ip range %s-%s: %v", start, end, err)
+	}
+	t.Cleanup(func() {
+		if err := c.do(context.Background(), http.MethodDelete, fmt.Sprintf("/api/ipam/ip-ranges/%d/", created.ID), nil, nil, nil); err != nil {
+			t.Logf("cleanup: delete ip range %d: %v", created.ID, err)
+		}
+	})
+	return &created
+}
+
+// TestIntegrationIPRange walks the range-pool lifecycle: resolve -> capacity
+// -> allocate from the range -> capacity shrinks -> release.
+func TestIntegrationIPRange(t *testing.T) {
+	c := integrationClient(t)
+	ctx := context.Background()
+	ensureClaimUIDField(ctx, t, c)
+	staged := stageRange(ctx, t, c, "192.0.2.32/28", "192.0.2.36/28", "192.0.2.40/28")
+
+	rng, err := c.ResolveIPRange(ctx, staged.ID)
+	if err != nil {
+		t.Fatalf("ResolveIPRange: %v", err)
+	}
+	if rng.Size != 5 {
+		t.Fatalf("range size: want 5, got %d", rng.Size)
+	}
+	if _, err := c.ResolveIPRange(ctx, 999999); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ResolveIPRange of missing id: want ErrNotFound, got %v", err)
+	}
+
+	before, err := c.RangeCapacity(ctx, rng)
+	if err != nil {
+		t.Fatalf("RangeCapacity: %v", err)
+	}
+	if before.Total != 5 || before.Available != 5 {
+		t.Fatalf("fresh range capacity: want 5/5 available, got %+v", before)
+	}
+
+	uid := fmt.Sprintf("it-range-%d", time.Now().UnixNano())
+	ip, err := c.AllocateNextIPFromRange(ctx, rng.ID, NewAllocateIPRequest("active", "", "capi range test", nil, map[string]any{
+		c.cfg.ClaimUIDField: uid,
+	}))
+	if err != nil {
+		t.Fatalf("AllocateNextIPFromRange: %v", err)
+	}
+	if ip.Address != "192.0.2.36/28" {
+		t.Fatalf("first range allocation: want 192.0.2.36/28, got %s", ip.Address)
+	}
+	if found, err := c.FindIPByClaimUID(ctx, uid); err != nil || found.ID != ip.ID {
+		t.Fatalf("claim UID lookup after range allocation: ip=%v err=%v", found, err)
+	}
+
+	after, err := c.RangeCapacity(ctx, rng)
+	if err != nil {
+		t.Fatalf("RangeCapacity after allocation: %v", err)
+	}
+	if after.Available != before.Available-1 {
+		t.Fatalf("available after allocation: want %d, got %d", before.Available-1, after.Available)
+	}
+
+	if err := c.DeleteIP(ctx, ip.ID); err != nil {
+		t.Fatalf("DeleteIP: %v", err)
+	}
+}
