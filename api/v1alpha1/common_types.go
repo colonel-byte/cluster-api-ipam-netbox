@@ -40,10 +40,6 @@ type NetBoxInstance struct {
 	// +optional
 	AuthScheme string `json:"authScheme,omitempty"`
 
-	// insecureSkipVerify disables TLS certificate verification.
-	// +optional
-	InsecureSkipVerify bool `json:"insecureSkipVerify,omitempty"`
-
 	// timeout bounds each NetBox API request. Defaults to 10s.
 	// +optional
 	Timeout *metav1.Duration `json:"timeout,omitempty"`
@@ -56,6 +52,10 @@ type TLSSpec struct {
 	// the credentials Secret.
 	// +optional
 	Authority *AuthorityReference `json:"authority,omitempty"`
+
+	// insecureSkipVerify disables TLS certificate verification.
+	// +optional
+	InsecureSkipVerify bool `json:"insecureSkipVerify,omitempty"`
 }
 
 // AuthorityReference points at a ConfigMap or Secret holding a CA bundle.

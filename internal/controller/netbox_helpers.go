@@ -61,15 +61,15 @@ func netboxClientFor(ctx context.Context, c client.Client, p pool, defaultNamesp
 	}
 
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
-	if spec.NetBox.InsecureSkipVerify {
-		tlsConfig.InsecureSkipVerify = true
-	}
 	ca := secret.Data["ca.crt"]
 	caSource := fmt.Sprintf("credentials secret %s \"ca.crt\"", key)
-	if spec.NetBox.TLS != nil && spec.NetBox.TLS.Authority != nil {
-		var err error
-		if ca, caSource, err = fetchAuthority(ctx, c, spec.NetBox.TLS.Authority, defaultNamespace); err != nil {
-			return nil, err
+	if t := spec.NetBox.TLS; t != nil {
+		tlsConfig.InsecureSkipVerify = t.InsecureSkipVerify
+		if t.Authority != nil {
+			var err error
+			if ca, caSource, err = fetchAuthority(ctx, c, t.Authority, defaultNamespace); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if len(ca) > 0 {

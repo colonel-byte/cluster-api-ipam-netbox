@@ -122,9 +122,6 @@ spec:
                     required:
                     - name
                     type: object
-                  insecureSkipVerify:
-                    description: insecureSkipVerify disables TLS certificate verification.
-                    type: boolean
                   timeout:
                     description: timeout bounds each NetBox API request. Defaults
                       to 10s.
@@ -157,6 +154,9 @@ spec:
                         required:
                         - name
                         type: object
+                      insecureSkipVerify:
+                        description: insecureSkipVerify disables TLS certificate verification.
+                        type: boolean
                     type: object
                   url:
                     description: url is the NetBox root URL, e.g. "https://netbox.example.com".
