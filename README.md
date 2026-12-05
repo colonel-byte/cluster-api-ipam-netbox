@@ -10,7 +10,7 @@ It is built for air-gapped and offline networks: the module is fully vendored, t
 
 ## Status
 
-Early development. The MVP works end to end - pool resolution, atomic allocation, idempotent crash recovery, drift correction, and release - against a NetBox Prefix. IPRange pools, per-claim annotations, and metrics are planned. Nothing is released yet.
+Early development. The MVP works end to end - pool resolution, atomic allocation, idempotent crash recovery, drift correction, per-claim annotations, and release - against a NetBox Prefix. IPRange pools and metrics are planned. Nothing is released yet.
 
 ## How it works
 
@@ -92,6 +92,16 @@ spec:
 ```
 
 The controller reserves the next available IP in the prefix, records the claim's UID in the `capi_claim_uid` custom field, and answers the claim with an `IPAddress` carrying the address, prefix length, and gateway. `GlobalNetBoxIPPool` is the cluster-scoped variant; its `credentialsSecretRef` must name an explicit `namespace`.
+
+### Per-claim annotations
+
+Annotations on an `IPAddressClaim` override what is written to its NetBox IP, without needing a pool per shape. Changing one on a live claim updates the NetBox IP on the next reconcile.
+
+| Annotation                   | Effect on the NetBox IP                                           |
+| ---------------------------- | ----------------------------------------------------------------- |
+| `ipam.netbox.io/dns-name`    | Sets `dns_name`                                                   |
+| `ipam.netbox.io/description` | Overrides the default `cluster-api claim <ns>/<name>` description |
+| `ipam.netbox.io/status`      | Overrides the pool's allocation status; `active` or `reserved`    |
 
 ## Development
 

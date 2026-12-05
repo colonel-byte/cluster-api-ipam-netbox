@@ -51,6 +51,48 @@ const (
 	globalPoolKind = "GlobalNetBoxIPPool"
 )
 
+// Per-claim annotations overriding what is written to the NetBox IP, so an
+// infrastructure provider can pass per-IP metadata without a pool per shape.
+const (
+	// dnsNameAnnotation sets the NetBox IP's dns_name.
+	dnsNameAnnotation = "ipam.netbox.io/dns-name"
+	// descriptionAnnotation overrides the default "cluster-api claim
+	// <ns>/<name>" description.
+	descriptionAnnotation = "ipam.netbox.io/description"
+	// statusAnnotation overrides the pool's allocation status; "active" or
+	// "reserved".
+	statusAnnotation = "ipam.netbox.io/status"
+)
+
+// desiredIPRequest builds the NetBox desired state for a claim: the pool's
+// allocation defaults overridden by the claim's annotations. It feeds both
+// allocation and drift correction, so changing an annotation on a live claim
+// updates the NetBox IP on the next reconcile.
+func desiredIPRequest(claim *ipamv1.IPAddressClaim, spec *v1alpha1.NetBoxPoolSpec) (netbox.AllocateIPRequest, error) {
+	ipStatus := spec.Allocation.Status
+	dnsName := ""
+	description := fmt.Sprintf("cluster-api claim %s/%s", claim.Namespace, claim.Name)
+	if v, ok := claim.Annotations[dnsNameAnnotation]; ok {
+		dnsName = v
+	}
+	if v, ok := claim.Annotations[descriptionAnnotation]; ok {
+		description = v
+	}
+	if v, ok := claim.Annotations[statusAnnotation]; ok {
+		if v != "active" && v != "reserved" {
+			return netbox.AllocateIPRequest{}, fmt.Errorf("annotation %s=%q: must be \"active\" or \"reserved\"", statusAnnotation, v)
+		}
+		ipStatus = v
+	}
+	return netbox.NewAllocateIPRequest(
+		ipStatus,
+		dnsName,
+		description,
+		spec.Allocation.Tags,
+		map[string]any{claimUIDField(spec): string(claim.UID)},
+	), nil
+}
+
 // poolLocks serializes NetBox allocations per pool, so concurrent claims
 // against the same prefix from this controller don't race between the
 // find-by-UID lookup and the allocation call.
@@ -150,13 +192,10 @@ func (h *netboxClaimHandler) EnsureAddress(ctx context.Context, address *ipamv1.
 	defer mu.Unlock()
 
 	uid := string(h.claim.UID)
-	desired := netbox.NewAllocateIPRequest(
-		spec.Allocation.Status,
-		"",
-		fmt.Sprintf("cluster-api claim %s/%s", h.claim.Namespace, h.claim.Name),
-		spec.Allocation.Tags,
-		map[string]any{claimUIDField(spec): uid},
-	)
+	desired, err := desiredIPRequest(h.claim, spec)
+	if err != nil {
+		return nil, err
+	}
 	ip, err := nb.FindIPByClaimUID(ctx, uid)
 	switch {
 	case errors.Is(err, netbox.ErrNotFound):

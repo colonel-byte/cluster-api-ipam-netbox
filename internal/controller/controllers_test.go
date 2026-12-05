@@ -260,3 +260,101 @@ func TestClaimDriftCorrected(t *testing.T) {
 	}, 10*time.Second, 100*time.Millisecond, "drifted NetBox IP never corrected")
 	assert.NotNil(t, mock.findByUID(uid), "drift correction must not reallocate")
 }
+
+func TestDesiredIPRequest(t *testing.T) {
+	spec := &v1alpha1.NetBoxPoolSpec{
+		Allocation: v1alpha1.AllocationSpec{
+			Status: "active",
+			Tags:   []string{"cluster-api"},
+		},
+	}
+	tests := []struct {
+		name        string
+		annotations map[string]string
+		wantStatus  string
+		wantDNS     string
+		wantDesc    string
+		wantErr     bool
+	}{
+		{
+			name:        "no annotations uses pool defaults",
+			annotations: nil,
+			wantStatus:  "active",
+			wantDNS:     "",
+			wantDesc:    "cluster-api claim default/claim-a",
+		},
+		{
+			name: "annotations override",
+			annotations: map[string]string{
+				dnsNameAnnotation:     "node-1.example.com",
+				descriptionAnnotation: "machine node-1",
+				statusAnnotation:      "reserved",
+			},
+			wantStatus: "reserved",
+			wantDNS:    "node-1.example.com",
+			wantDesc:   "machine node-1",
+		},
+		{
+			name: "invalid status rejected",
+			annotations: map[string]string{
+				statusAnnotation: "deprecated",
+			},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			claim := newClaim("claim-a", "pool-a")
+			claim.UID = "uid-1"
+			claim.Annotations = tt.annotations
+			got, err := desiredIPRequest(claim, spec)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantStatus, got.Status)
+			assert.Equal(t, tt.wantDNS, got.DNSName)
+			assert.Equal(t, tt.wantDesc, got.Description)
+			assert.Equal(t, map[string]any{"capi_claim_uid": "uid-1"}, got.CustomFields)
+		})
+	}
+}
+
+func TestClaimAnnotationsWrittenAndUpdated(t *testing.T) {
+	if testing.Short() {
+		t.Skip("envtest suite")
+	}
+	ctx := context.Background()
+	mock := newPoolFixture(t, "pool-annotations", "")
+
+	claim := newClaim("claim-annotations", "pool-annotations")
+	claim.Annotations = map[string]string{
+		dnsNameAnnotation:     "node-1.example.com",
+		descriptionAnnotation: "machine node-1",
+		statusAnnotation:      "reserved",
+	}
+	require.NoError(t, k8sClient.Create(ctx, claim))
+	require.Eventually(t, func() bool {
+		return k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), &ipamv1.IPAddress{}) == nil
+	}, 10*time.Second, 100*time.Millisecond, "IPAddress never created")
+
+	c := &ipamv1.IPAddressClaim{}
+	require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), c))
+	uid := string(c.UID)
+
+	ip := mock.findByUID(uid)
+	require.NotNil(t, ip)
+	assert.Equal(t, "node-1.example.com", ip.DNSName)
+	assert.Equal(t, "machine node-1", ip.Description)
+	assert.Equal(t, "reserved", ip.Status["value"])
+
+	// Changing an annotation on the live claim updates the NetBox IP via
+	// the drift-correction path.
+	c.Annotations[dnsNameAnnotation] = "node-1.renamed.example.com"
+	require.NoError(t, k8sClient.Update(ctx, c))
+	require.Eventually(t, func() bool {
+		ip := mock.findByUID(uid)
+		return ip != nil && ip.DNSName == "node-1.renamed.example.com"
+	}, 10*time.Second, 100*time.Millisecond, "annotation change never reached NetBox")
+}
