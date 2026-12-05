@@ -33,7 +33,7 @@ for l in bug ci test-flake enhancement documentation stack-task; do
 done
 
 # Labels renovate.json5 names.
-for l in renovate/oci renovate/action renovate/gomod renovate/npm renovate/pre-commit security; do
+for l in renovate/oci renovate/action renovate/gomod renovate/npm renovate/pin renovate/pre-commit security; do
   gh label create "$l" --repo "$REPO"
 done
 

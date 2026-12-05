@@ -37,6 +37,19 @@ zarf package deploy zarf-package-cluster-api-ipam-provider-netbox-*.tar.zst --co
 
 On a connected cluster, `make deploy IMG=ghcr.io/colonel-byte/cluster-api-ipam-provider-netbox-controller:<tag>` applies the same kustomization.
 
+Each [release](https://github.com/colonel-byte/cluster-api-ipam-provider-netbox/releases) also publishes `ipam-components.yaml` and `metadata.yaml`, so clusterctl can install it as an IPAM provider once registered in `~/.cluster-api/clusterctl.yaml`:
+
+```yaml
+providers:
+  - name: netbox
+    type: IPAMProvider
+    url: https://github.com/colonel-byte/cluster-api-ipam-provider-netbox/releases/latest/ipam-components.yaml
+```
+
+```sh
+clusterctl init --ipam netbox
+```
+
 ## Usage
 
 Create a Secret holding the NetBox API token, a pool pointing at a NetBox Prefix, and let an infrastructure provider (or you) create `IPAddressClaim`s against it:

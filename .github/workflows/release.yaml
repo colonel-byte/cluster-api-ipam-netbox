@@ -14,10 +14,12 @@ permissions:
 jobs:
   goreleaser:
     # - contents: write creates the release and uploads the archives
+    # - packages: write pushes the controller image
     # - id-token: write is the OIDC token the attestation is bound to
     # - attestations: write proves provenance of the built artifacts
     permissions:
       contents: write
+      packages: write
       id-token: write
       attestations: write
     runs-on: ubuntu-latest
@@ -41,6 +43,23 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # The dockers_v2 block builds the controller image for both architectures, so the
+      # cross-platform build machinery and the registry login have to exist before goreleaser
+      # runs. Same three steps, same pins, as the sister cluster-api providers' release
+      # workflows.
+      - name: Setup QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -50,6 +69,21 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASS }}
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_KEY }}
+
+      # The two files clusterctl fetches by name. Checked rather than assumed, because a release
+      # missing one of them fails at `clusterctl init` time with a 404 that names a URL rather
+      # than a build step, and the fix is a whole new tag.
+      - name: Check clusterctl's artifacts were published
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for asset in ipam-components.yaml metadata.yaml; do
+            if ! gh release view "${GITHUB_REF_NAME}" --json assets \
+                --jq '.assets[].name' | grep -qx "${asset}"; then
+              echo "::error::${asset} is missing from the release; clusterctl cannot install this version"
+              exit 1
+            fi
+          done
 
       - name: Attest packages
         id: attest-packages

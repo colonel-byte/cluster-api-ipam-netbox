@@ -21,7 +21,8 @@
       ],
       "extra-files": [
         { "type": "generic", "path": "zarf.yaml" },
-        { "type": "generic", "path": "config/manager/kustomization.yaml" }
+        { "type": "generic", "path": "config/manager/kustomization.yaml" },
+        { "type": "generic", "path": "metadata.yaml" }
       ]
     }
   },
