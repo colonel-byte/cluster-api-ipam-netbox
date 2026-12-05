@@ -38,10 +38,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-1f095279.js";
+            window.path_to_searchindex_js = "searchindex-a618d678.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-f6f71e9d.js"></script>
+        <script src="toc-30332cd5.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -511,6 +511,13 @@ gh api "repos/$REPO/pages" --jq .html_url       # 404 until Pages is enabled
 <pre><code class="language-sh">mdbook build &amp;&amp; mdbook serve
 </code></pre>
 <p><code>mdbook serve</code> watches <code>docs/</code> and reloads, which is the quick way to check a redirect actually resolves - the redirect file appears at the old path and names the new one.</p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="netbox-integration"><a class="header" href="#netbox-integration">NetBox Integration</a></h1>
+<p><a href="https://github.com/colonel-byte/cluster-api-ipam-provider-netbox/blob/main/.github/workflows/netbox-integration.yaml"><code>.github/workflows/netbox-integration.yaml</code></a> runs the client integration tests in <code>internal/netbox/integration_test.go</code> against a real NetBox, one job per versioned compose stack under <code>test/netbox/</code>. It is the check that the provider’s NetBox contract - resolve prefix, allocate, find by claim UID, release - actually holds on every NetBox version the project claims to support, which the unit tests’ recorded responses cannot prove.</p>
+<h2 id="how-it-runs"><a class="header" href="#how-it-runs">How it runs</a></h2>
+<p>A <code>discover</code> job lists the <code>test/netbox/v*/</code> directories and emits them as the matrix, so adding or removing a version stack changes the matrix without touching the workflow. Each matrix job then runs <code>go run ./magefiles/core test:integrationVersion &lt;version&gt;</code>, which boots that stack with <code>docker compose up --wait</code>, runs <code>go test -run TestIntegration ./internal/netbox/</code> with the stack’s credentials, and tears the stack down. <code>fail-fast</code> is off so one version’s failure still reports the others.</p>
+<h2 id="when-it-runs"><a class="header" href="#when-it-runs">When it runs</a></h2>
+<p>Only on pull requests touching <code>api/</code>, <code>internal/</code>, <code>test/netbox/</code>, <code>magefiles/</code>, or the workflow itself, plus manual dispatch. Each job sits through image pulls and NetBox database migrations - minutes per version - so it does not run on every pull request the way the lint and vendor checks do.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="validate-pre-commit-hooks"><a class="header" href="#validate-pre-commit-hooks">Validate pre-commit hooks</a></h1>
 <p><a href="https://github.com/colonel-byte/cluster-api-ipam-provider-netbox/blob/main/.github/workflows/pre-commit.yaml"><code>.github/workflows/pre-commit.yaml</code></a> runs the hooks from <a href="https://github.com/colonel-byte/cluster-api-ipam-provider-netbox/blob/main/.pre-commit-config.yaml"><code>.pre-commit-config.yaml</code></a> over the whole tree with <a href="https://github.com/j178/prek">prek</a>, on every pull request and on the merge queue.</p>
