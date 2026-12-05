@@ -358,3 +358,112 @@ func TestClaimAnnotationsWrittenAndUpdated(t *testing.T) {
 		return ip != nil && ip.DNSName == "node-1.renamed.example.com"
 	}, 10*time.Second, 100*time.Millisecond, "annotation change never reached NetBox")
 }
+
+func TestExactAddressValidation(t *testing.T) {
+	pool := &v1alpha1.NetBoxIPPool{}
+	pool.Status.CIDR = "10.20.0.0/24"
+	newHandler := func(annotations map[string]string) *netboxClaimHandler {
+		claim := newClaim("claim-x", "pool-x")
+		claim.Annotations = annotations
+		return &netboxClaimHandler{claim: claim, pool: pool}
+	}
+
+	tests := []struct {
+		name        string
+		annotations map[string]string
+		want        string
+		wantErr     bool
+	}{
+		{
+			name: "annotation inside the prefix",
+			annotations: map[string]string{
+				ipAddressAnnotation: "10.20.0.100",
+			},
+			want: "10.20.0.100/24",
+		},
+		{
+			name: "annotation outside the prefix",
+			annotations: map[string]string{
+				ipAddressAnnotation: "10.30.0.1",
+			},
+			wantErr: true,
+		},
+		{
+			name: "annotation not an IP",
+			annotations: map[string]string{
+				ipAddressAnnotation: "not-an-ip",
+			},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := newHandler(tt.annotations).exactAddress(context.Background())
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestClaimSpecificIPAnnotation(t *testing.T) {
+	if testing.Short() {
+		t.Skip("envtest suite")
+	}
+	ctx := context.Background()
+	mock := newPoolFixture(t, "pool-specific", "")
+
+	claim := newClaim("claim-specific", "pool-specific")
+	claim.Annotations = map[string]string{ipAddressAnnotation: "10.20.0.200"}
+	require.NoError(t, k8sClient.Create(ctx, claim))
+
+	address := &ipamv1.IPAddress{}
+	require.Eventually(t, func() bool {
+		return k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), address) == nil
+	}, 10*time.Second, 100*time.Millisecond, "IPAddress never created")
+	assert.Equal(t, "10.20.0.200", address.Spec.Address)
+
+	c := &ipamv1.IPAddressClaim{}
+	require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), c))
+	ip := mock.findByUID(string(c.UID))
+	require.NotNil(t, ip)
+	assert.Equal(t, "10.20.0.200/24", ip.Address)
+}
+
+func TestClaimRecoversManuallyDeletedNetBoxIP(t *testing.T) {
+	if testing.Short() {
+		t.Skip("envtest suite")
+	}
+	ctx := context.Background()
+	mock := newPoolFixture(t, "pool-recover", "")
+
+	claim := newClaim("claim-recover", "pool-recover")
+	require.NoError(t, k8sClient.Create(ctx, claim))
+	address := &ipamv1.IPAddress{}
+	require.Eventually(t, func() bool {
+		return k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), address) == nil
+	}, 10*time.Second, 100*time.Millisecond, "IPAddress never created")
+
+	c := &ipamv1.IPAddressClaim{}
+	require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), c))
+	uid := string(c.UID)
+
+	// Delete the IP in NetBox out of band, then poke the claim. The
+	// controller must re-reserve the exact address the IPAddress already
+	// hands out, not allocate the next free one.
+	deleted := mock.deleteByUID(uid)
+	require.NotEmpty(t, deleted)
+	c.Annotations = map[string]string{"test/poke": "recover"}
+	require.NoError(t, k8sClient.Update(ctx, c))
+
+	require.Eventually(t, func() bool {
+		ip := mock.findByUID(uid)
+		return ip != nil && ip.Address == deleted
+	}, 10*time.Second, 100*time.Millisecond, "NetBox IP never re-reserved at the same address")
+	stable := &ipamv1.IPAddress{}
+	require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), stable))
+	assert.Equal(t, address.Spec.Address, stable.Spec.Address, "recovery must not move the claim's address")
+}

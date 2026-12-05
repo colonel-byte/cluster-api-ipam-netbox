@@ -99,11 +99,12 @@ The controller reserves the next available IP in the prefix, records the claim's
 
 Annotations on an `IPAddressClaim` override what is written to its NetBox IP, without needing a pool per shape. Changing one on a live claim updates the NetBox IP on the next reconcile.
 
-| Annotation                   | Effect on the NetBox IP                                           |
-| ---------------------------- | ----------------------------------------------------------------- |
-| `ipam.netbox.io/dns-name`    | Sets `dns_name`                                                   |
-| `ipam.netbox.io/description` | Overrides the default `cluster-api claim <ns>/<name>` description |
-| `ipam.netbox.io/status`      | Overrides the pool's allocation status; `active` or `reserved`    |
+| Annotation                   | Effect on the NetBox IP                                                                                    |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `ipam.netbox.io/dns-name`    | Sets `dns_name`                                                                                            |
+| `ipam.netbox.io/description` | Overrides the default `cluster-api claim <ns>/<name>` description                                          |
+| `ipam.netbox.io/status`      | Overrides the pool's allocation status; `active` or `reserved`                                             |
+| `ipam.netbox.io/ip-address`  | Requests this specific IP (inside the pool's prefix) instead of next-available; applies at allocation only |
 
 ## Development
 

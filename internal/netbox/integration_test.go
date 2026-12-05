@@ -282,3 +282,41 @@ func TestIntegrationDriftCorrection(t *testing.T) {
 		t.Fatalf("claim UID lost in update: %+v", corrected.CustomFields)
 	}
 }
+
+// TestIntegrationSpecificIP reserves an explicit address, finds it by
+// address, and checks the conflict guard sees it as taken.
+func TestIntegrationSpecificIP(t *testing.T) {
+	c := integrationClient(t)
+	ctx := context.Background()
+	ensureClaimUIDField(ctx, t, c)
+	stagePrefix(ctx, t, c, "192.0.2.24/29")
+
+	uid := fmt.Sprintf("it-specific-%d", time.Now().UnixNano())
+	want := "192.0.2.26/29"
+	if _, err := c.FindIPByAddress(ctx, want); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("FindIPByAddress before reserve: want ErrNotFound, got %v", err)
+	}
+
+	desired := NewAllocateIPRequest("active", "", "capi specific-ip test", nil, map[string]any{
+		c.cfg.ClaimUIDField: uid,
+	})
+	ip, err := c.ReserveSpecificIP(ctx, want, nil, desired)
+	if err != nil {
+		t.Fatalf("ReserveSpecificIP: %v", err)
+	}
+	if ip.Address != want {
+		t.Fatalf("reserved address: want %s, got %s", want, ip.Address)
+	}
+
+	found, err := c.FindIPByAddress(ctx, want)
+	if err != nil {
+		t.Fatalf("FindIPByAddress after reserve: %v", err)
+	}
+	if found.ID != ip.ID {
+		t.Fatalf("address lookup returned IP %d, reserved %d", found.ID, ip.ID)
+	}
+	byUID, err := c.FindIPByClaimUID(ctx, uid)
+	if err != nil || byUID.ID != ip.ID {
+		t.Fatalf("claim UID lookup after specific reserve: ip=%v err=%v", byUID, err)
+	}
+}

@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"sync"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
@@ -62,6 +63,10 @@ const (
 	// statusAnnotation overrides the pool's allocation status; "active" or
 	// "reserved".
 	statusAnnotation = "ipam.netbox.io/status"
+	// ipAddressAnnotation requests a specific IP inside the pool's prefix
+	// instead of next-available. It applies at allocation; changing it on
+	// a claim that already holds an IP does not move the IP.
+	ipAddressAnnotation = "ipam.netbox.io/ip-address"
 )
 
 // desiredIPRequest builds the NetBox desired state for a claim: the pool's
@@ -199,7 +204,7 @@ func (h *netboxClaimHandler) EnsureAddress(ctx context.Context, address *ipamv1.
 	ip, err := nb.FindIPByClaimUID(ctx, uid)
 	switch {
 	case errors.Is(err, netbox.ErrNotFound):
-		ip, err = nb.AllocateNextIP(ctx, st.ResolvedPrefixID, desired)
+		ip, err = h.reserveIP(ctx, nb, desired)
 	case err == nil && !desired.Matches(ip):
 		// The IP exists but drifted in NetBox; overwrite the managed
 		// fields with the desired state.
@@ -217,6 +222,71 @@ func (h *netboxClaimHandler) EnsureAddress(ctx context.Context, address *ipamv1.
 	address.Spec.Prefix = ptr.To(int32(addr.Bits()))
 	address.Spec.Gateway = st.Gateway
 	return nil, nil
+}
+
+// reserveIP reserves the claim's IP in NetBox: the exact address the claim
+// pins (annotation, or an earlier reconcile's result) when there is one,
+// next-available otherwise.
+func (h *netboxClaimHandler) reserveIP(ctx context.Context, nb netbox.Client, desired netbox.AllocateIPRequest) (*netbox.IPAddress, error) {
+	st := h.pool.PoolStatus()
+	exact, err := h.exactAddress(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if exact == "" {
+		return nb.AllocateNextIP(ctx, st.ResolvedPrefixID, desired)
+	}
+	// The address is pinned. If it already exists in NetBox it does not
+	// carry this claim's UID (the UID lookup missed), so creating a
+	// duplicate or adopting it would both be wrong - surface the conflict.
+	if _, err := nb.FindIPByAddress(ctx, exact); err == nil {
+		return nil, fmt.Errorf("address %s already exists in NetBox without this claim's uid; resolve the conflict in NetBox", exact)
+	} else if !errors.Is(err, netbox.ErrNotFound) {
+		return nil, err
+	}
+	var vrfID *int64
+	prefix, err := nb.ResolvePrefix(ctx, netbox.PrefixSelector{PrefixID: st.ResolvedPrefixID})
+	if err != nil {
+		return nil, err
+	}
+	if prefix.VRF != nil {
+		vrfID = &prefix.VRF.ID
+	}
+	return nb.ReserveSpecificIP(ctx, exact, vrfID, desired)
+}
+
+// exactAddress returns the full address (with the pool prefix's mask) this
+// claim must land on: the ip-address annotation when set, else the address a
+// previous reconcile already handed to the claim's IPAddress - which is the
+// crash-recovery case where the NetBox IP was deleted out of band. Empty
+// means next-available.
+func (h *netboxClaimHandler) exactAddress(ctx context.Context) (string, error) {
+	pfx, err := netip.ParsePrefix(h.pool.PoolStatus().CIDR)
+	if err != nil {
+		return "", fmt.Errorf("pool %s has unparsable resolved cidr %q: %w", h.pool.GetName(), h.pool.PoolStatus().CIDR, err)
+	}
+	if v := h.claim.Annotations[ipAddressAnnotation]; v != "" {
+		a, err := netip.ParseAddr(v)
+		if err != nil {
+			return "", fmt.Errorf("annotation %s=%q: %w", ipAddressAnnotation, v, err)
+		}
+		if !pfx.Contains(a) {
+			return "", fmt.Errorf("annotation %s=%q is outside the pool prefix %s", ipAddressAnnotation, v, pfx)
+		}
+		return fmt.Sprintf("%s/%d", a, pfx.Bits()), nil
+	}
+	existing := &ipamv1.IPAddress{}
+	err = h.client.Get(ctx, types.NamespacedName{Namespace: h.claim.Namespace, Name: h.claim.Name}, existing)
+	if apierrors.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if existing.Spec.Address == "" {
+		return "", nil
+	}
+	return fmt.Sprintf("%s/%d", existing.Spec.Address, pfx.Bits()), nil
 }
 
 // ReleaseAddress deletes or deprecates the claim's IP in NetBox, tolerating
