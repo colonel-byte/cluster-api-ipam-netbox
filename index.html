@@ -37,7 +37,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-9d47e3ff.js";
+            window.path_to_searchindex_js = "searchindex-e422ef8b.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-30332cd5.js"></script>
@@ -190,12 +190,12 @@
 <p>A <a href="https://cluster-api.sigs.k8s.io/">Cluster API</a> IPAM provider backed by <a href="https://netbox.dev/">NetBox</a>. It satisfies CAPI’s IPAM contract (<code>ipam.cluster.x-k8s.io</code>): infrastructure providers create <code>IPAddressClaim</code>s against a <code>NetBoxIPPool</code> or <code>GlobalNetBoxIPPool</code>, and this controller allocates the address atomically from a NetBox Prefix, writes the claim’s identity back into NetBox for idempotency, and releases the address when the claim is deleted. NetBox stays the source of truth for every address a cluster holds.</p>
 <p>It is built for air-gapped and offline networks: the module is fully vendored, the release builds with <code>GOPROXY=off</code>, and the controller needs to reach only the Kubernetes API server and the NetBox API.</p>
 <h2 id="status"><a class="header" href="#status">Status</a></h2>
-<p>Early development. The MVP works end to end - pool resolution, atomic allocation, idempotent crash recovery, and release - against a NetBox Prefix. IPRange pools, drift correction, per-claim annotations, and metrics are planned. Nothing is released yet.</p>
+<p>Early development. The MVP works end to end - pool resolution, atomic allocation, idempotent crash recovery, drift correction, per-claim annotations, and release - against a NetBox Prefix. IPRange pools and metrics are planned. Nothing is released yet.</p>
 <h2 id="how-it-works"><a class="header" href="#how-it-works">How it works</a></h2>
 <p>Two reconciliation loops:</p>
 <ol>
 <li><strong>Pool reconciler</strong> (<code>NetBoxIPPool</code>, namespaced; <code>GlobalNetBoxIPPool</code>, cluster-scoped): validates NetBox credentials, resolves the target NetBox Prefix, resolves the gateway, and reports capacity and health in <code>.status</code>.</li>
-<li><strong>Claim reconciler</strong>: watches CAPI <code>IPAddressClaim</code>s referencing NetBox pools, reserves the next available IP via NetBox’s atomic <code>available-ips</code> endpoint, creates the Kubernetes <code>IPAddress</code>, and deletes (or deprecates) the NetBox IP when the claim goes away. A <code>capi_claim_uid</code> custom field on the NetBox IP makes allocation idempotent across controller restarts.</li>
+<li><strong>Claim reconciler</strong>: watches CAPI <code>IPAddressClaim</code>s referencing NetBox pools, reserves the next available IP via NetBox’s atomic <code>available-ips</code> endpoint, creates the Kubernetes <code>IPAddress</code>, corrects out-of-band NetBox edits to the IP’s managed fields (status, DNS name, description, tags) on later reconciles, and deletes (or deprecates) the NetBox IP when the claim goes away. A <code>capi_claim_uid</code> custom field on the NetBox IP makes allocation idempotent across controller restarts.</li>
 </ol>
 <h3 id="netbox-prerequisites"><a class="header" href="#netbox-prerequisites">NetBox prerequisites</a></h3>
 <ul>
@@ -256,6 +256,21 @@ spec:
     name: workload-pool
 </code></pre>
 <p>The controller reserves the next available IP in the prefix, records the claim’s UID in the <code>capi_claim_uid</code> custom field, and answers the claim with an <code>IPAddress</code> carrying the address, prefix length, and gateway. <code>GlobalNetBoxIPPool</code> is the cluster-scoped variant; its <code>credentialsSecretRef</code> must name an explicit <code>namespace</code>.</p>
+<h3 id="per-claim-annotations"><a class="header" href="#per-claim-annotations">Per-claim annotations</a></h3>
+<p>Annotations on an <code>IPAddressClaim</code> override what is written to its NetBox IP, without needing a pool per shape. Changing one on a live claim updates the NetBox IP on the next reconcile.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Annotation</th><th>Effect on the NetBox IP</th></tr>
+</thead>
+<tbody>
+<tr><td><code>ipam.netbox.io/dns-name</code></td><td>Sets <code>dns_name</code></td></tr>
+<tr><td><code>ipam.netbox.io/description</code></td><td>Overrides the default <code>cluster-api claim &lt;ns&gt;/&lt;name&gt;</code> description</td></tr>
+<tr><td><code>ipam.netbox.io/status</code></td><td>Overrides the pool’s allocation status; <code>active</code> or <code>reserved</code></td></tr>
+<tr><td><code>ipam.netbox.io/ip-address</code></td><td>Requests this specific IP (inside the pool’s prefix) instead of next-available; applies at allocation only</td></tr>
+</tbody>
+</table>
+</div>
 <h2 id="development"><a class="header" href="#development">Development</a></h2>
 <p>Build and generation run through <a href="https://magefile.org/">mage</a>; plain Go commands work for everything else. Exclude <code>./magefiles/...</code> from bare <code>go build</code>/<code>go vet</code> - it needs mage’s build tag.</p>
 <pre><code class="language-sh">go run ./magefiles/core -l                  # list every target
