@@ -398,7 +398,7 @@ func TestExactAddressValidation(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := newHandler(tt.annotations).exactAddress(context.Background())
+			got, err := newHandler(tt.annotations).exactAddress(context.Background(), nil)
 			if tt.wantErr {
 				require.Error(t, err)
 				return
@@ -466,4 +466,112 @@ func TestClaimRecoversManuallyDeletedNetBoxIP(t *testing.T) {
 	stable := &ipamv1.IPAddress{}
 	require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), stable))
 	assert.Equal(t, address.Spec.Address, stable.Spec.Address, "recovery must not move the claim's address")
+}
+
+// newRangePoolFixture is newPoolFixture for a pool backed by a NetBox IP
+// range (10.20.0.50-10.20.0.59) instead of a prefix.
+func newRangePoolFixture(t *testing.T, name string) *mockNetBox {
+	t.Helper()
+	ctx := context.Background()
+
+	mock := newMockNetBoxWithRange(42, 7, "10.20.0.0/24", "10.20.0.50", "10.20.0.59", map[string]any{"gateway": "10.20.0.1"})
+	t.Cleanup(mock.close)
+
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name + "-credentials",
+			Namespace: testNamespace,
+		},
+		StringData: map[string]string{"token": "test-token"},
+	}
+	require.NoError(t, k8sClient.Create(ctx, secret))
+	t.Cleanup(func() {
+		if err := k8sClient.Delete(ctx, secret); err != nil && !apierrors.IsNotFound(err) {
+			t.Errorf("deleting secret: %v", err)
+		}
+	})
+
+	pool := &v1alpha1.NetBoxIPPool{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
+			Namespace: testNamespace,
+		},
+		Spec: v1alpha1.NetBoxPoolSpec{
+			NetBox: v1alpha1.NetBoxInstance{
+				URL:                  mock.srv.URL,
+				CredentialsSecretRef: v1alpha1.SecretReference{Name: secret.Name},
+			},
+			Selector: v1alpha1.PrefixSelector{IPRangeID: 7},
+			Gateway:  &v1alpha1.GatewaySpec{FromCustomField: "gateway"},
+			Allocation: v1alpha1.AllocationSpec{
+				Status: "active",
+				Tags:   []string{"cluster-api"},
+			},
+		},
+	}
+	require.NoError(t, k8sClient.Create(ctx, pool))
+	t.Cleanup(func() {
+		if err := k8sClient.Delete(ctx, pool); err != nil && !apierrors.IsNotFound(err) {
+			t.Errorf("deleting pool: %v", err)
+		}
+	})
+
+	require.Eventually(t, func() bool {
+		p := &v1alpha1.NetBoxIPPool{}
+		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(pool), p); err != nil {
+			return false
+		}
+		return poolIsReady(p)
+	}, 10*time.Second, 100*time.Millisecond, "range pool never became Ready")
+	return mock
+}
+
+func TestRangePoolReconciliation(t *testing.T) {
+	if testing.Short() {
+		t.Skip("envtest suite")
+	}
+	ctx := context.Background()
+	newRangePoolFixture(t, "pool-range-status")
+
+	p := &v1alpha1.NetBoxIPPool{}
+	require.NoError(t, k8sClient.Get(ctx, types.NamespacedName{Namespace: testNamespace, Name: "pool-range-status"}, p))
+	assert.Equal(t, int64(7), p.Status.ResolvedIPRangeID)
+	assert.Equal(t, int64(0), p.Status.ResolvedPrefixID)
+	assert.Equal(t, "10.20.0.0/24", p.Status.CIDR)
+	assert.Equal(t, "10.20.0.1", p.Status.Gateway)
+	require.NotNil(t, p.Status.Capacity)
+	assert.Equal(t, int64(10), p.Status.Capacity.Total)
+	assert.Equal(t, int64(10), p.Status.Capacity.Available)
+}
+
+func TestClaimAllocateFromRange(t *testing.T) {
+	if testing.Short() {
+		t.Skip("envtest suite")
+	}
+	ctx := context.Background()
+	mock := newRangePoolFixture(t, "pool-range-alloc")
+
+	claim := newClaim("claim-range", "pool-range-alloc")
+	require.NoError(t, k8sClient.Create(ctx, claim))
+
+	address := &ipamv1.IPAddress{}
+	require.Eventually(t, func() bool {
+		return k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), address) == nil
+	}, 10*time.Second, 100*time.Millisecond, "IPAddress never created")
+	assert.Equal(t, "10.20.0.50", address.Spec.Address, "first allocation must come from the range start")
+	require.NotNil(t, address.Spec.Prefix)
+	assert.Equal(t, int32(24), *address.Spec.Prefix)
+	assert.Equal(t, "10.20.0.1", address.Spec.Gateway)
+
+	c := &ipamv1.IPAddressClaim{}
+	require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), c))
+	require.NotNil(t, mock.findByUID(string(c.UID)))
+
+	// Deleting the claim releases the range-allocated IP too.
+	require.NoError(t, k8sClient.Delete(ctx, claim))
+	require.Eventually(t, func() bool {
+		err := k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), &ipamv1.IPAddressClaim{})
+		return apierrors.IsNotFound(err)
+	}, 10*time.Second, 100*time.Millisecond, "claim never finished deleting")
+	assert.Nil(t, mock.findByUID(string(c.UID)), "NetBox IP not released")
 }

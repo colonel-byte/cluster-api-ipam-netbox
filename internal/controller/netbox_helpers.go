@@ -108,10 +108,10 @@ func prefixSelectorOf(spec *v1alpha1.NetBoxPoolSpec) netbox.PrefixSelector {
 	}
 }
 
-// resolveGateway applies the pool's gateway configuration to a resolved
-// prefix: an explicit address wins, then a prefix custom field. An empty
-// result is valid - claims are handed no gateway.
-func resolveGateway(spec *v1alpha1.NetBoxPoolSpec, prefix *netbox.Prefix) (string, error) {
+// resolveGateway applies the pool's gateway configuration to the resolved
+// prefix's or range's custom fields: an explicit address wins, then a custom
+// field. An empty result is valid - claims are handed no gateway.
+func resolveGateway(spec *v1alpha1.NetBoxPoolSpec, customFields map[string]any) (string, error) {
 	if spec.Gateway == nil {
 		return "", nil
 	}
@@ -119,13 +119,13 @@ func resolveGateway(spec *v1alpha1.NetBoxPoolSpec, prefix *netbox.Prefix) (strin
 		return spec.Gateway.Address, nil
 	}
 	if cf := spec.Gateway.FromCustomField; cf != "" {
-		v, ok := prefix.CustomFields[cf]
+		v, ok := customFields[cf]
 		if !ok || v == nil {
-			return "", fmt.Errorf("prefix %d has no custom field %q", prefix.ID, cf)
+			return "", fmt.Errorf("resolved pool object has no custom field %q", cf)
 		}
 		s, ok := v.(string)
 		if !ok || s == "" {
-			return "", fmt.Errorf("prefix %d custom field %q is not a non-empty string", prefix.ID, cf)
+			return "", fmt.Errorf("resolved pool object custom field %q is not a non-empty string", cf)
 		}
 		return s, nil
 	}

@@ -511,3 +511,48 @@ func TestFindIPByAddress(t *testing.T) {
 	_, err = c.FindIPByAddress(context.Background(), "10.20.0.6/24")
 	require.ErrorIs(t, err, ErrNotFound)
 }
+
+func TestResolveIPRange(t *testing.T) {
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/ipam/ip-ranges/7/":
+			writeJSON(t, w, 200, IPRange{ID: 7, StartAddress: "10.20.0.50/24", EndAddress: "10.20.0.59/24", Size: 10})
+		default:
+			writeJSON(t, w, 404, map[string]any{"detail": "Not found."})
+		}
+	}))
+	rng, err := c.ResolveIPRange(context.Background(), 7)
+	require.NoError(t, err)
+	assert.Equal(t, "10.20.0.50/24", rng.StartAddress)
+	assert.Equal(t, int64(10), rng.Size)
+
+	_, err = c.ResolveIPRange(context.Background(), 8)
+	assert.ErrorIs(t, err, ErrNotFound)
+}
+
+func TestAllocateNextIPFromRange(t *testing.T) {
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/api/ipam/ip-ranges/7/available-ips/", r.URL.Path)
+		writeJSON(t, w, 201, IPAddress{ID: 5, Address: "10.20.0.50/24"})
+	}))
+	ip, err := c.AllocateNextIPFromRange(context.Background(), 7, NewAllocateIPRequest("active", "", "", nil, nil))
+	require.NoError(t, err)
+	assert.Equal(t, "10.20.0.50/24", ip.Address)
+}
+
+func TestRangeCapacity(t *testing.T) {
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/ipam/ip-ranges/7/available-ips/", r.URL.Path)
+		assert.Equal(t, "0", r.URL.Query().Get("limit"))
+		writeJSON(t, w, 200, []map[string]any{
+			{"address": "10.20.0.52/24"},
+			{"address": "10.20.0.53/24"},
+		})
+	}))
+	capacity, err := c.RangeCapacity(context.Background(), &IPRange{ID: 7, Size: 10})
+	require.NoError(t, err)
+	assert.Equal(t, int64(10), capacity.Total)
+	assert.Equal(t, int64(8), capacity.Used)
+	assert.Equal(t, int64(2), capacity.Available)
+}

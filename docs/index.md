@@ -12,18 +12,18 @@ It is built for air-gapped and offline networks: the module is fully vendored, t
 
 ## Status
 
-Early development. The MVP works end to end - pool resolution, atomic allocation, idempotent crash recovery, drift correction, per-claim annotations, and release - against a NetBox Prefix. IPRange pools and metrics are planned. Nothing is released yet.
+Early development. The MVP works end to end - pool resolution, atomic allocation, idempotent crash recovery, drift correction, per-claim annotations, and release - against a NetBox Prefix or IP Range. Metrics are planned. Nothing is released yet.
 
 ## How it works
 
 Two reconciliation loops:
 
-1. **Pool reconciler** (`NetBoxIPPool`, namespaced; `GlobalNetBoxIPPool`, cluster-scoped): validates NetBox credentials, resolves the target NetBox Prefix, resolves the gateway, and reports capacity and health in `.status`.
+1. **Pool reconciler** (`NetBoxIPPool`, namespaced; `GlobalNetBoxIPPool`, cluster-scoped): validates NetBox credentials, resolves the target NetBox Prefix or IP Range, resolves the gateway, and reports capacity and health in `.status`.
 2. **Claim reconciler**: watches CAPI `IPAddressClaim`s referencing NetBox pools, reserves the next available IP via NetBox's atomic `available-ips` endpoint, creates the Kubernetes `IPAddress`, corrects out-of-band NetBox edits to the IP's managed fields (status, DNS name, description, tags) on later reconciles, and deletes (or deprecates) the NetBox IP when the claim goes away. A `capi_claim_uid` custom field on the NetBox IP makes allocation idempotent across controller restarts.
 
 ### NetBox prerequisites
 
-- A service-account API token with `view` on `ipam.prefix` and `view`/`add`/`change`/`delete` on `ipam.ipaddress`.
+- A service-account API token with `view` on `ipam.prefix` (and `ipam.iprange` for range-backed pools) and `view`/`add`/`change`/`delete` on `ipam.ipaddress`.
 - A `capi_claim_uid` custom field (type Text) on **IPAM > IP address**, created ahead of time.
 
 ## Installation
@@ -73,7 +73,7 @@ spec:
     credentialsSecretRef:
       name: netbox-api-credentials
   selector:
-    prefix: 10.20.0.0/24
+    prefix: 10.20.0.0/24 # or ipRangeID: <id> to allocate from a NetBox IP Range
     vrf: prod
   gateway:
     fromCustomField: gateway

@@ -57,6 +57,17 @@ type IPAddress struct {
 	CustomFields map[string]any `json:"custom_fields"`
 }
 
+// IPRange is a NetBox IPAM IP range. Start and end addresses carry the
+// subnet mask, e.g. "10.20.0.10/24".
+type IPRange struct {
+	ID           int64          `json:"id"`
+	StartAddress string         `json:"start_address"`
+	EndAddress   string         `json:"end_address"`
+	Size         int64          `json:"size"`
+	VRF          *ref           `json:"vrf"`
+	CustomFields map[string]any `json:"custom_fields"`
+}
+
 // Capacity is the computed utilization of a prefix.
 type Capacity struct {
 	Total     int64

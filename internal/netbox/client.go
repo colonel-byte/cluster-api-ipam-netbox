@@ -37,6 +37,14 @@ type Client interface {
 	ResolvePrefix(ctx context.Context, sel PrefixSelector) (*Prefix, error)
 	// PrefixCapacity computes total/used/available for a resolved prefix.
 	PrefixCapacity(ctx context.Context, p *Prefix) (*Capacity, error)
+	// ResolveIPRange fetches an IP range by its primary key; ErrNotFound
+	// when it does not exist.
+	ResolveIPRange(ctx context.Context, rangeID int64) (*IPRange, error)
+	// RangeCapacity computes total/used/available for a resolved range.
+	RangeCapacity(ctx context.Context, r *IPRange) (*Capacity, error)
+	// AllocateNextIPFromRange atomically reserves the next available IP in
+	// an IP range.
+	AllocateNextIPFromRange(ctx context.Context, rangeID int64, req AllocateIPRequest) (*IPAddress, error)
 	// FindIPByClaimUID looks an IP up by the claim-UID custom field;
 	// ErrNotFound when no IP carries the UID.
 	FindIPByClaimUID(ctx context.Context, uid string) (*IPAddress, error)
@@ -279,6 +287,41 @@ func (c *HTTPClient) PrefixCapacity(ctx context.Context, p *Prefix) (*Capacity, 
 	return &Capacity{Total: total, Used: used, Available: max(total-used, 0)}, nil
 }
 
+// ResolveIPRange implements Client.ResolveIPRange.
+func (c *HTTPClient) ResolveIPRange(ctx context.Context, rangeID int64) (*IPRange, error) {
+	var r IPRange
+	err := c.do(ctx, http.MethodGet, fmt.Sprintf("/api/ipam/ip-ranges/%d/", rangeID), nil, nil, &r)
+	if isHTTP404(err) {
+		return nil, fmt.Errorf("ip range id %d: %w", rangeID, ErrNotFound)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// RangeCapacity implements Client.RangeCapacity. Total is the range's size;
+// Available is counted from the range's available-ips endpoint, since NetBox
+// exposes no used-count filter for ranges.
+func (c *HTTPClient) RangeCapacity(ctx context.Context, r *IPRange) (*Capacity, error) {
+	// shortcut: NetBox caps available-ips at its MAX_PAGE_SIZE (1000 by default, limit=0 requests it), so Available saturates there for huge ranges; upgrade to paging arithmetic if a real range ever exceeds it
+	var avail []struct {
+		Address string `json:"address"`
+	}
+	path := fmt.Sprintf("/api/ipam/ip-ranges/%d/available-ips/", r.ID)
+	if err := c.do(ctx, http.MethodGet, path, url.Values{"limit": {"0"}}, nil, &avail); err != nil {
+		return nil, err
+	}
+	available := int64(len(avail))
+	return &Capacity{Total: r.Size, Used: max(r.Size-available, 0), Available: available}, nil
+}
+
+// AllocateNextIPFromRange implements Client.AllocateNextIPFromRange via
+// NetBox's atomic available-ips endpoint on the range.
+func (c *HTTPClient) AllocateNextIPFromRange(ctx context.Context, rangeID int64, req AllocateIPRequest) (*IPAddress, error) {
+	return c.allocateNext(ctx, fmt.Sprintf("/api/ipam/ip-ranges/%d/available-ips/", rangeID), req)
+}
+
 // FindIPByClaimUID implements Client.FindIPByClaimUID.
 func (c *HTTPClient) FindIPByClaimUID(ctx context.Context, uid string) (*IPAddress, error) {
 	q := url.Values{"cf_" + c.cfg.ClaimUIDField: {uid}}
@@ -299,7 +342,11 @@ func (c *HTTPClient) FindIPByClaimUID(ctx context.Context, uid string) (*IPAddre
 // AllocateNextIP implements Client.AllocateNextIP via NetBox's atomic
 // available-ips endpoint.
 func (c *HTTPClient) AllocateNextIP(ctx context.Context, prefixID int64, req AllocateIPRequest) (*IPAddress, error) {
-	path := fmt.Sprintf("/api/ipam/prefixes/%d/available-ips/", prefixID)
+	return c.allocateNext(ctx, fmt.Sprintf("/api/ipam/prefixes/%d/available-ips/", prefixID), req)
+}
+
+// allocateNext POSTs one allocation to an available-ips endpoint.
+func (c *HTTPClient) allocateNext(ctx context.Context, path string, req AllocateIPRequest) (*IPAddress, error) {
 	var raw json.RawMessage
 	if err := c.do(ctx, http.MethodPost, path, nil, req, &raw); err != nil {
 		return nil, err
