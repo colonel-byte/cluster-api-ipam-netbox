@@ -114,10 +114,39 @@ func (m *mockNetBox) handle(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 			}
+			if addr := q.Get("address"); addr != "" && ip.Address != addr {
+				continue
+			}
 			results = append(results, ip)
 		}
 		// The capacity query uses parent=<cidr>&limit=1 and reads count.
 		writeJSON(200, map[string]any{"count": len(results), "next": "", "results": results})
+
+	case r.URL.Path == "/api/ipam/ip-addresses/" && r.Method == http.MethodPost:
+		var req struct {
+			Address      string           `json:"address"`
+			Status       string           `json:"status"`
+			DNSName      string           `json:"dns_name"`
+			Description  string           `json:"description"`
+			Tags         []map[string]any `json:"tags"`
+			CustomFields map[string]any   `json:"custom_fields"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(400, map[string]any{"detail": err.Error()})
+			return
+		}
+		m.nextID++
+		ip := &mockIP{
+			ID:           m.nextID,
+			Address:      req.Address,
+			Status:       map[string]any{"value": req.Status},
+			DNSName:      req.DNSName,
+			Description:  req.Description,
+			Tags:         req.Tags,
+			CustomFields: req.CustomFields,
+		}
+		m.ips[ip.ID] = ip
+		writeJSON(201, ip)
 
 	case r.URL.Path == fmt.Sprintf("/api/ipam/prefixes/%d/available-ips/", m.prefixID) && r.Method == http.MethodPost:
 		var req struct {
@@ -215,6 +244,20 @@ func (m *mockNetBox) mutateIP(uid string, fn func(*mockIP)) bool {
 		}
 	}
 	return false
+}
+
+// deleteByUID removes the stored IP carrying a claim UID, simulating a
+// manual deletion in NetBox, and returns its address.
+func (m *mockNetBox) deleteByUID(uid string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, ip := range m.ips {
+		if ip.CustomFields["capi_claim_uid"] == uid {
+			delete(m.ips, id)
+			return ip.Address
+		}
+	}
+	return ""
 }
 
 // findByUID returns the stored IP carrying a claim UID, or nil.

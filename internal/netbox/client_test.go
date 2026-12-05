@@ -474,3 +474,40 @@ func TestAllocateIPRequestMatches(t *testing.T) {
 		})
 	}
 }
+
+func TestReserveSpecificIP(t *testing.T) {
+	var got map[string]any
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/api/ipam/ip-addresses/", r.URL.Path)
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&got))
+		writeJSON(t, w, 201, IPAddress{ID: 9, Address: "10.20.0.100/24", Status: status{Value: "active"}})
+	})
+	c := newTestClient(t, handler)
+	vrf := int64(7)
+	ip, err := c.ReserveSpecificIP(context.Background(), "10.20.0.100/24", &vrf, NewAllocateIPRequest("active", "", "capi claim", nil, map[string]any{"capi_claim_uid": "u1"}))
+	require.NoError(t, err)
+	assert.Equal(t, "10.20.0.100/24", ip.Address)
+	assert.Equal(t, "10.20.0.100/24", got["address"])
+	assert.InDelta(t, 7, got["vrf"], 0)
+	assert.Equal(t, map[string]any{"capi_claim_uid": "u1"}, got["custom_fields"])
+}
+
+func TestFindIPByAddress(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/ipam/ip-addresses/", r.URL.Path)
+		if r.URL.Query().Get("address") == "10.20.0.5/24" {
+			writeJSON(t, w, 200, list[IPAddress]{Count: 1, Results: []IPAddress{{ID: 3, Address: "10.20.0.5/24"}}})
+			return
+		}
+		writeJSON(t, w, 200, list[IPAddress]{})
+	})
+	c := newTestClient(t, handler)
+
+	ip, err := c.FindIPByAddress(context.Background(), "10.20.0.5/24")
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), ip.ID)
+
+	_, err = c.FindIPByAddress(context.Background(), "10.20.0.6/24")
+	require.ErrorIs(t, err, ErrNotFound)
+}

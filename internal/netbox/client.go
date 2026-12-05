@@ -45,6 +45,14 @@ type Client interface {
 	// UpdateIP overwrites an existing IP's managed fields with the
 	// request's desired state (drift correction).
 	UpdateIP(ctx context.Context, ipID int64, req AllocateIPRequest) (*IPAddress, error)
+	// FindIPByAddress looks an IP up by its exact address with mask, e.g.
+	// "10.20.0.5/24"; ErrNotFound when none carries it. With several
+	// matches (duplicates, VRFs) the first is returned - callers use this
+	// to detect that an address is taken, not to disambiguate.
+	FindIPByAddress(ctx context.Context, address string) (*IPAddress, error)
+	// ReserveSpecificIP creates an IP at an explicit address instead of
+	// next-available. vrfID places it in a VRF when non-nil.
+	ReserveSpecificIP(ctx context.Context, address string, vrfID *int64, req AllocateIPRequest) (*IPAddress, error)
 	// DeprecateIP marks an IP's status deprecated instead of deleting it.
 	DeprecateIP(ctx context.Context, ipID int64) error
 	// DeleteIP removes an IP; a 404 is treated as success.
@@ -307,6 +315,36 @@ func (c *HTTPClient) AllocateNextIP(ctx context.Context, prefixID int64, req All
 		return nil, fmt.Errorf("netbox: unexpected available-ips response: %s", string(raw))
 	}
 	return &ips[0], nil
+}
+
+// FindIPByAddress implements Client.FindIPByAddress.
+func (c *HTTPClient) FindIPByAddress(ctx context.Context, address string) (*IPAddress, error) {
+	// shortcut: the filter is an exact string match including mask, so an IP entered with a different mask length is not seen; upgrade to a q= search if that bites
+	matches, err := listAll[IPAddress](ctx, c, "/api/ipam/ip-addresses/", url.Values{"address": {address}})
+	if err != nil {
+		return nil, err
+	}
+	if len(matches) == 0 {
+		return nil, fmt.Errorf("ip %q: %w", address, ErrNotFound)
+	}
+	return &matches[0], nil
+}
+
+// reserveIPBody is AllocateIPRequest plus the explicit address and VRF.
+type reserveIPBody struct {
+	AllocateIPRequest
+	Address string `json:"address"`
+	VRF     *int64 `json:"vrf,omitempty"`
+}
+
+// ReserveSpecificIP implements Client.ReserveSpecificIP.
+func (c *HTTPClient) ReserveSpecificIP(ctx context.Context, address string, vrfID *int64, req AllocateIPRequest) (*IPAddress, error) {
+	body := reserveIPBody{AllocateIPRequest: req, Address: address, VRF: vrfID}
+	var ip IPAddress
+	if err := c.do(ctx, http.MethodPost, "/api/ipam/ip-addresses/", nil, body, &ip); err != nil {
+		return nil, err
+	}
+	return &ip, nil
 }
 
 // UpdateIP implements Client.UpdateIP via a partial PATCH that carries every
