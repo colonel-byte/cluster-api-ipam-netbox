@@ -53,6 +53,7 @@ type IPAddress struct {
 	Status       status         `json:"status"`
 	DNSName      string         `json:"dns_name"`
 	Description  string         `json:"description"`
+	Tags         []ref          `json:"tags"`
 	CustomFields map[string]any `json:"custom_fields"`
 }
 
@@ -102,4 +103,45 @@ func NewAllocateIPRequest(ipStatus, dnsName, description string, tags []string, 
 		req.Tags = append(req.Tags, tagRef{Name: t})
 	}
 	return req
+}
+
+// Matches reports whether ip already carries the request's desired state on
+// every field the request manages: status, dns_name, description, tags, and
+// the request's custom field keys. Fields NetBox manages (address, ID) and
+// custom fields the request does not set are ignored.
+func (r AllocateIPRequest) Matches(ip *IPAddress) bool {
+	if ip.Status.Value != r.Status || ip.DNSName != r.DNSName || ip.Description != r.Description {
+		return false
+	}
+	if len(ip.Tags) != len(r.Tags) {
+		return false
+	}
+	have := make(map[string]bool, len(ip.Tags))
+	for _, t := range ip.Tags {
+		have[t.Name] = true
+	}
+	for _, t := range r.Tags {
+		if !have[t.Name] {
+			return false
+		}
+	}
+	for k, v := range r.CustomFields {
+		if ip.CustomFields[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+// updateIPBody is the PATCH body for drift correction. Unlike
+// AllocateIPRequest it sends every managed field, so a value drifted in
+// NetBox is overwritten even when the desired value is empty. CustomFields
+// keeps omitempty because NetBox merges provided keys and nulling the rest is
+// never desired.
+type updateIPBody struct {
+	Status       string         `json:"status"`
+	DNSName      string         `json:"dns_name"`
+	Description  string         `json:"description"`
+	Tags         []tagRef       `json:"tags"`
+	CustomFields map[string]any `json:"custom_fields,omitempty"`
 }

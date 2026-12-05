@@ -384,3 +384,93 @@ func TestPrefixCapacity(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdateIPSendsEveryManagedField(t *testing.T) {
+	var got map[string]any
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPatch, r.Method)
+		assert.Equal(t, "/api/ipam/ip-addresses/7/", r.URL.Path)
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&got))
+		writeJSON(t, w, 200, IPAddress{ID: 7, Address: "10.0.0.5/24", Status: status{Value: "active"}})
+	})
+	c := newTestClient(t, handler)
+	ip, err := c.UpdateIP(context.Background(), 7, NewAllocateIPRequest("active", "", "capi claim", nil, map[string]any{"capi_claim_uid": "u1"}))
+	require.NoError(t, err)
+	assert.Equal(t, int64(7), ip.ID)
+
+	// Empty desired values are sent, so a drifted dns_name is cleared, and
+	// tags is an array (never null).
+	assert.Empty(t, got["dns_name"])
+	assert.Equal(t, "capi claim", got["description"])
+	assert.Equal(t, []any{}, got["tags"])
+	assert.Equal(t, map[string]any{"capi_claim_uid": "u1"}, got["custom_fields"])
+}
+
+func TestAllocateIPRequestMatches(t *testing.T) {
+	desired := NewAllocateIPRequest("active", "", "capi claim", []string{"cluster-api"}, map[string]any{"capi_claim_uid": "u1"})
+	inSync := IPAddress{
+		Status:       status{Value: "active"},
+		Description:  "capi claim",
+		Tags:         []ref{{Name: "cluster-api"}},
+		CustomFields: map[string]any{"capi_claim_uid": "u1"},
+	}
+
+	tests := []struct {
+		name  string
+		drift func(ip *IPAddress)
+		want  bool
+	}{
+		{
+			name:  "in sync",
+			drift: func(_ *IPAddress) {},
+			want:  true,
+		},
+		{
+			name:  "extra unmanaged custom field is ignored",
+			drift: func(ip *IPAddress) { ip.CustomFields["owner"] = "netops" },
+			want:  true,
+		},
+		{
+			name:  "status drifted",
+			drift: func(ip *IPAddress) { ip.Status = status{Value: "deprecated"} },
+			want:  false,
+		},
+		{
+			name:  "dns_name drifted",
+			drift: func(ip *IPAddress) { ip.DNSName = "stray.example.com" },
+			want:  false,
+		},
+		{
+			name:  "description drifted",
+			drift: func(ip *IPAddress) { ip.Description = "edited by hand" },
+			want:  false,
+		},
+		{
+			name:  "tag removed",
+			drift: func(ip *IPAddress) { ip.Tags = nil },
+			want:  false,
+		},
+		{
+			name:  "tag added",
+			drift: func(ip *IPAddress) { ip.Tags = append(ip.Tags, ref{Name: "stray"}) },
+			want:  false,
+		},
+		{
+			name:  "claim uid cleared",
+			drift: func(ip *IPAddress) { ip.CustomFields["capi_claim_uid"] = nil },
+			want:  false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ip := inSync
+			ip.Tags = append([]ref(nil), inSync.Tags...)
+			ip.CustomFields = map[string]any{}
+			for k, v := range inSync.CustomFields {
+				ip.CustomFields[k] = v
+			}
+			tt.drift(&ip)
+			assert.Equal(t, tt.want, desired.Matches(&ip))
+		})
+	}
+}

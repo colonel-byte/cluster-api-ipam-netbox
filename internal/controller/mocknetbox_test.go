@@ -27,12 +27,13 @@ import (
 
 // mockIP is one IP address row in the fake NetBox.
 type mockIP struct {
-	ID           int64          `json:"id"`
-	Address      string         `json:"address"`
-	Status       map[string]any `json:"status"`
-	DNSName      string         `json:"dns_name"`
-	Description  string         `json:"description"`
-	CustomFields map[string]any `json:"custom_fields"`
+	ID           int64            `json:"id"`
+	Address      string           `json:"address"`
+	Status       map[string]any   `json:"status"`
+	DNSName      string           `json:"dns_name"`
+	Description  string           `json:"description"`
+	Tags         []map[string]any `json:"tags"`
+	CustomFields map[string]any   `json:"custom_fields"`
 }
 
 // mockNetBox is an in-memory NetBox serving the endpoints the controllers
@@ -120,10 +121,11 @@ func (m *mockNetBox) handle(w http.ResponseWriter, r *http.Request) {
 
 	case r.URL.Path == fmt.Sprintf("/api/ipam/prefixes/%d/available-ips/", m.prefixID) && r.Method == http.MethodPost:
 		var req struct {
-			Status       string         `json:"status"`
-			DNSName      string         `json:"dns_name"`
-			Description  string         `json:"description"`
-			CustomFields map[string]any `json:"custom_fields"`
+			Status       string           `json:"status"`
+			DNSName      string           `json:"dns_name"`
+			Description  string           `json:"description"`
+			Tags         []map[string]any `json:"tags"`
+			CustomFields map[string]any   `json:"custom_fields"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(400, map[string]any{"detail": err.Error()})
@@ -138,6 +140,7 @@ func (m *mockNetBox) handle(w http.ResponseWriter, r *http.Request) {
 			Status:       map[string]any{"value": req.Status},
 			DNSName:      req.DNSName,
 			Description:  req.Description,
+			Tags:         req.Tags,
 			CustomFields: req.CustomFields,
 		}
 		m.nextIP = m.nextIP.Next()
@@ -168,6 +171,28 @@ func (m *mockNetBox) handle(w http.ResponseWriter, r *http.Request) {
 			if s, ok := patch["status"].(string); ok {
 				ip.Status = map[string]any{"value": s}
 			}
+			if s, ok := patch["dns_name"].(string); ok {
+				ip.DNSName = s
+			}
+			if s, ok := patch["description"].(string); ok {
+				ip.Description = s
+			}
+			if tags, ok := patch["tags"].([]any); ok {
+				ip.Tags = nil
+				for _, tag := range tags {
+					if obj, ok := tag.(map[string]any); ok {
+						ip.Tags = append(ip.Tags, obj)
+					}
+				}
+			}
+			if cf, ok := patch["custom_fields"].(map[string]any); ok {
+				if ip.CustomFields == nil {
+					ip.CustomFields = map[string]any{}
+				}
+				for k, v := range cf { // NetBox merges provided keys
+					ip.CustomFields[k] = v
+				}
+			}
 			writeJSON(200, ip)
 		default:
 			writeJSON(405, map[string]any{"detail": "method not allowed"})
@@ -176,6 +201,20 @@ func (m *mockNetBox) handle(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(404, map[string]any{"detail": "unhandled path " + r.URL.Path})
 	}
+}
+
+// mutateIP edits the stored IP carrying a claim UID in place, simulating an
+// out-of-band change in NetBox.
+func (m *mockNetBox) mutateIP(uid string, fn func(*mockIP)) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, ip := range m.ips {
+		if ip.CustomFields["capi_claim_uid"] == uid {
+			fn(ip)
+			return true
+		}
+	}
+	return false
 }
 
 // findByUID returns the stored IP carrying a claim UID, or nil.

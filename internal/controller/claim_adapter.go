@@ -150,16 +150,21 @@ func (h *netboxClaimHandler) EnsureAddress(ctx context.Context, address *ipamv1.
 	defer mu.Unlock()
 
 	uid := string(h.claim.UID)
+	desired := netbox.NewAllocateIPRequest(
+		spec.Allocation.Status,
+		"",
+		fmt.Sprintf("cluster-api claim %s/%s", h.claim.Namespace, h.claim.Name),
+		spec.Allocation.Tags,
+		map[string]any{claimUIDField(spec): uid},
+	)
 	ip, err := nb.FindIPByClaimUID(ctx, uid)
-	if errors.Is(err, netbox.ErrNotFound) {
-		req := netbox.NewAllocateIPRequest(
-			spec.Allocation.Status,
-			"",
-			fmt.Sprintf("cluster-api claim %s/%s", h.claim.Namespace, h.claim.Name),
-			spec.Allocation.Tags,
-			map[string]any{claimUIDField(spec): uid},
-		)
-		ip, err = nb.AllocateNextIP(ctx, st.ResolvedPrefixID, req)
+	switch {
+	case errors.Is(err, netbox.ErrNotFound):
+		ip, err = nb.AllocateNextIP(ctx, st.ResolvedPrefixID, desired)
+	case err == nil && !desired.Matches(ip):
+		// The IP exists but drifted in NetBox; overwrite the managed
+		// fields with the desired state.
+		ip, err = nb.UpdateIP(ctx, ip.ID, desired)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reserving ip for claim %s: %w", h.claim.Name, err)

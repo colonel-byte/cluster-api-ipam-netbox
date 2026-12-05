@@ -42,6 +42,9 @@ type Client interface {
 	FindIPByClaimUID(ctx context.Context, uid string) (*IPAddress, error)
 	// AllocateNextIP atomically reserves the next available IP in a prefix.
 	AllocateNextIP(ctx context.Context, prefixID int64, req AllocateIPRequest) (*IPAddress, error)
+	// UpdateIP overwrites an existing IP's managed fields with the
+	// request's desired state (drift correction).
+	UpdateIP(ctx context.Context, ipID int64, req AllocateIPRequest) (*IPAddress, error)
 	// DeprecateIP marks an IP's status deprecated instead of deleting it.
 	DeprecateIP(ctx context.Context, ipID int64) error
 	// DeleteIP removes an IP; a 404 is treated as success.
@@ -304,6 +307,20 @@ func (c *HTTPClient) AllocateNextIP(ctx context.Context, prefixID int64, req All
 		return nil, fmt.Errorf("netbox: unexpected available-ips response: %s", string(raw))
 	}
 	return &ips[0], nil
+}
+
+// UpdateIP implements Client.UpdateIP via a partial PATCH that carries every
+// managed field, so empty desired values clear drifted ones.
+func (c *HTTPClient) UpdateIP(ctx context.Context, ipID int64, req AllocateIPRequest) (*IPAddress, error) {
+	body := updateIPBody(req)
+	if body.Tags == nil {
+		body.Tags = []tagRef{} // NetBox rejects "tags": null
+	}
+	var ip IPAddress
+	if err := c.do(ctx, http.MethodPatch, fmt.Sprintf("/api/ipam/ip-addresses/%d/", ipID), nil, body, &ip); err != nil {
+		return nil, err
+	}
+	return &ip, nil
 }
 
 // DeprecateIP implements Client.DeprecateIP; a 404 is treated as success.
