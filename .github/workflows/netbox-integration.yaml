@@ -1,0 +1,66 @@
+---
+name: NetBox Integration
+
+# The client integration tests against real NetBox instances, one job per versioned stack
+# under test/netbox/. Only runs when the code it exercises (or the stacks themselves)
+# change - each job boots postgres, valkey, and NetBox and sits through migrations, so it
+# is minutes, not seconds.
+on:
+  pull_request:
+    paths:
+      - "api/**"
+      - "internal/**"
+      - "test/netbox/**"
+      - "magefiles/**"
+      - ".github/workflows/netbox-integration.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The matrix comes from the directories on disk, so adding or removing a version stack
+  # never leaves a stale hardcoded list here.
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      versions: ${{ steps.list.outputs.versions }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: List version stacks
+        id: list
+        run: |
+          versions=$(ls -d test/netbox/v*/ | xargs -n1 basename | jq -R . | jq -sc .)
+          echo "versions=${versions}" >> "$GITHUB_OUTPUT"
+
+  integration:
+    needs: discover
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(needs.discover.outputs.versions) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup golang
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # Each job pulls three images from Docker Hub; anonymous pulls rate-limit
+      # across the matrix, authenticated ones do not.
+      - name: Login to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKER_HUB_USER }}
+          password: ${{ secrets.DOCKER_HUB_TOKEN }}
+
+      - name: Run integration tests
+        env:
+          VERSION: ${{ matrix.version }}
+        run: go run ./magefiles/core test:integrationVersion "$VERSION"

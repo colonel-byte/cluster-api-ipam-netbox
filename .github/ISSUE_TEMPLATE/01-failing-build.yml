@@ -23,6 +23,7 @@ body:
         - CodeQL
         - PR Title Check
         - Check for go mod changes
+        - NetBox Integration
         - Other
         - Not a CI job - fails locally
     validations:
