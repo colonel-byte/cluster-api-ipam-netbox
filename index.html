@@ -37,7 +37,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-e422ef8b.js";
+            window.path_to_searchindex_js = "searchindex-8c500b91.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-30332cd5.js"></script>
@@ -190,16 +190,16 @@
 <p>A <a href="https://cluster-api.sigs.k8s.io/">Cluster API</a> IPAM provider backed by <a href="https://netbox.dev/">NetBox</a>. It satisfies CAPI’s IPAM contract (<code>ipam.cluster.x-k8s.io</code>): infrastructure providers create <code>IPAddressClaim</code>s against a <code>NetBoxIPPool</code> or <code>GlobalNetBoxIPPool</code>, and this controller allocates the address atomically from a NetBox Prefix, writes the claim’s identity back into NetBox for idempotency, and releases the address when the claim is deleted. NetBox stays the source of truth for every address a cluster holds.</p>
 <p>It is built for air-gapped and offline networks: the module is fully vendored, the release builds with <code>GOPROXY=off</code>, and the controller needs to reach only the Kubernetes API server and the NetBox API.</p>
 <h2 id="status"><a class="header" href="#status">Status</a></h2>
-<p>Early development. The MVP works end to end - pool resolution, atomic allocation, idempotent crash recovery, drift correction, per-claim annotations, and release - against a NetBox Prefix. IPRange pools and metrics are planned. Nothing is released yet.</p>
+<p>Early development. The provider works end to end - pool resolution, atomic allocation, idempotent crash recovery, drift correction, per-claim annotations, Prometheus metrics, and release - against a NetBox Prefix or IP Range. Nothing is released yet.</p>
 <h2 id="how-it-works"><a class="header" href="#how-it-works">How it works</a></h2>
 <p>Two reconciliation loops:</p>
 <ol>
-<li><strong>Pool reconciler</strong> (<code>NetBoxIPPool</code>, namespaced; <code>GlobalNetBoxIPPool</code>, cluster-scoped): validates NetBox credentials, resolves the target NetBox Prefix, resolves the gateway, and reports capacity and health in <code>.status</code>.</li>
+<li><strong>Pool reconciler</strong> (<code>NetBoxIPPool</code>, namespaced; <code>GlobalNetBoxIPPool</code>, cluster-scoped): validates NetBox credentials, resolves the target NetBox Prefix or IP Range, resolves the gateway, and reports capacity and health in <code>.status</code>.</li>
 <li><strong>Claim reconciler</strong>: watches CAPI <code>IPAddressClaim</code>s referencing NetBox pools, reserves the next available IP via NetBox’s atomic <code>available-ips</code> endpoint, creates the Kubernetes <code>IPAddress</code>, corrects out-of-band NetBox edits to the IP’s managed fields (status, DNS name, description, tags) on later reconciles, and deletes (or deprecates) the NetBox IP when the claim goes away. A <code>capi_claim_uid</code> custom field on the NetBox IP makes allocation idempotent across controller restarts.</li>
 </ol>
 <h3 id="netbox-prerequisites"><a class="header" href="#netbox-prerequisites">NetBox prerequisites</a></h3>
 <ul>
-<li>A service-account API token with <code>view</code> on <code>ipam.prefix</code> and <code>view</code>/<code>add</code>/<code>change</code>/<code>delete</code> on <code>ipam.ipaddress</code>.</li>
+<li>A service-account API token with <code>view</code> on <code>ipam.prefix</code> (and <code>ipam.iprange</code> for range-backed pools) and <code>view</code>/<code>add</code>/<code>change</code>/<code>delete</code> on <code>ipam.ipaddress</code>.</li>
 <li>A <code>capi_claim_uid</code> custom field (type Text) on <strong>IPAM &gt; IP address</strong>, created ahead of time.</li>
 </ul>
 <h2 id="installation"><a class="header" href="#installation">Installation</a></h2>
@@ -236,7 +236,7 @@ spec:
     credentialsSecretRef:
       name: netbox-api-credentials
   selector:
-    prefix: 10.20.0.0/24
+    prefix: 10.20.0.0/24 # or ipRangeID: &lt;id&gt; to allocate from a NetBox IP Range
     vrf: prod
   gateway:
     fromCustomField: gateway
@@ -271,6 +271,8 @@ spec:
 </tbody>
 </table>
 </div>
+<h2 id="observability"><a class="header" href="#observability">Observability</a></h2>
+<p>The manager’s metrics endpoint (see the <code>--metrics-bind-address</code> flag) additionally serves <code>netbox_api_requests_total</code> (NetBox API responses, by HTTP method and status code) and <code>ip_allocations_total</code> (allocation attempts, by <code>allocated</code>/<code>failed</code> outcome).</p>
 <h2 id="development"><a class="header" href="#development">Development</a></h2>
 <p>Build and generation run through <a href="https://magefile.org/">mage</a>; plain Go commands work for everything else. Exclude <code>./magefiles/...</code> from bare <code>go build</code>/<code>go vet</code> - it needs mage’s build tag.</p>
 <pre><code class="language-sh">go run ./magefiles/core -l                  # list every target
