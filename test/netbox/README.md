@@ -42,6 +42,17 @@ docker compose -f test/netbox/v4.7/compose.yaml down
 
 For v4.2-v4.4 use `NETBOX_TEST_AUTH_SCHEME=Token` and the classic token from the table above. The tests stage their own prerequisites (the `capi_claim_uid` custom field and dedicated TEST-NET prefixes) through the API and clean up the prefixes afterwards, so a stack can be reused across runs.
 
+## Running the end-to-end tests
+
+The controller end-to-end test in `internal/controller/e2e_test.go` runs the real controllers (under envtest) against whichever stack is up, selected by the same `NETBOX_TEST_*` variables: a pool resolves a live prefix, a claim allocates a real NetBox IP, and deleting the claim releases it. It additionally needs envtest binaries (`KUBEBUILDER_ASSETS`, staged via `make setup-envtest`). It allocates under TEST-NET-2 (`198.51.100.0/24`) so it can share a stack with the client integration tests above.
+
+```sh
+go run ./magefiles/core test:e2e              # every stack, one at a time
+go run ./magefiles/core test:e2eVersion v4.7  # a single stack
+```
+
+Or by hand, with a stack already up: `go test -run TestE2E -count=1 ./internal/controller/` with the `NETBOX_TEST_*` variables set as above.
+
 ## What the compose files do not do
 
 They do not create the `capi_claim_uid` custom field, tags, or test prefixes. Those are the NetBox-side prerequisites an admin stages in production, and tests should stage them the same way - through the API, against the documented procedure - so the tests also prove the procedure.

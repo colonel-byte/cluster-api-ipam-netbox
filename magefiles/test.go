@@ -47,14 +47,48 @@ func (Test) Integration() error {
 // IntegrationVersion runs the NetBox client integration tests against a single versioned
 // stack: `test:integrationVersion v4.7`.
 func (Test) IntegrationVersion(version string) error {
+	s, err := stack(version)
+	if err != nil {
+		return err
+	}
+	return s.Run()
+}
+
+// E2E runs the controller end-to-end suite - the real controllers under envtest allocating
+// from a live NetBox - against every versioned stack under test/netbox/. Needs Docker and
+// envtest binaries (KUBEBUILDER_ASSETS, staged via `make setup-envtest`).
+func (Test) E2E() error {
 	stacks, err := netboxit.Discover("test/netbox")
 	if err != nil {
 		return err
 	}
 	for _, s := range stacks {
-		if s.Version == version {
-			return s.Run()
+		if err := s.RunE2E(); err != nil {
+			return err
 		}
 	}
-	return fmt.Errorf("no stack %q under test/netbox", version)
+	return nil
+}
+
+// E2EVersion runs the controller end-to-end suite against a single versioned stack:
+// `test:e2eVersion v4.7`.
+func (Test) E2EVersion(version string) error {
+	s, err := stack(version)
+	if err != nil {
+		return err
+	}
+	return s.RunE2E()
+}
+
+func stack(version string) (netboxit.Stack, error) {
+	stacks, err := netboxit.Discover("test/netbox")
+	if err != nil {
+		return netboxit.Stack{}, err
+	}
+	for _, s := range stacks {
+		if s.Version == version {
+			return s, nil
+		}
+	}
+	return netboxit.Stack{}, fmt.Errorf("no stack %q under test/netbox", version)
 }

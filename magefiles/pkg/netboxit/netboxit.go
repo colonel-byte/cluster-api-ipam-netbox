@@ -106,9 +106,22 @@ func parseVersion(version string) (major, minor int, err error) {
 	return major, minor, nil
 }
 
-// Run boots the stack, runs the integration tests against it, and tears the
-// stack down again, even when the tests fail.
-func (s Stack) Run() (err error) {
+// Run boots the stack, runs the client integration tests against it, and
+// tears the stack down again, even when the tests fail.
+func (s Stack) Run() error {
+	return s.RunTests("TestIntegration", "./internal/netbox/")
+}
+
+// RunE2E boots the stack and runs the controller end-to-end suite against it.
+// The suite also needs envtest binaries (KUBEBUILDER_ASSETS), which pass
+// through from the caller's environment.
+func (s Stack) RunE2E() error {
+	return s.RunTests("TestE2E", "./internal/controller/")
+}
+
+// RunTests boots the stack, runs `go test -run <run> <pkg>` against it, and
+// tears the stack down again, even when the tests fail.
+func (s Stack) RunTests(run, pkg string) (err error) {
 	fmt.Printf("==> %s: docker compose up --wait\n", s.Version)
 	compose := filepath.Join(s.Dir, "compose.yaml")
 	if upErr := command("docker", "compose", "-f", compose, "up", "--wait", "--quiet-pull").Run(); upErr != nil {
@@ -120,8 +133,8 @@ func (s Stack) Run() (err error) {
 			err = fmt.Errorf("%s: compose down: %w", s.Version, downErr)
 		}
 	}()
-	fmt.Printf("==> %s: go test -run TestIntegration ./internal/netbox/\n", s.Version)
-	test := command("go", "test", "-run", "TestIntegration", "-count=1", "./internal/netbox/")
+	fmt.Printf("==> %s: go test -run %s %s\n", s.Version, run, pkg)
+	test := command("go", "test", "-run", run, "-count=1", pkg)
 	test.Env = append(os.Environ(),
 		"NETBOX_TEST_URL=http://localhost:8080",
 		"NETBOX_TEST_TOKEN="+s.Token,
