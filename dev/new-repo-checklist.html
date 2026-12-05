@@ -37,7 +37,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-9e7fa4cf.js";
+            window.path_to_searchindex_js = "../searchindex-1f095279.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-f6f71e9d.js"></script>
@@ -214,7 +214,7 @@ for l in bug ci test-flake enhancement documentation stack-task; do
 done
 
 # Labels renovate.json5 names.
-for l in renovate/oci renovate/action renovate/gomod renovate/npm renovate/pre-commit security; do
+for l in renovate/oci renovate/action renovate/gomod renovate/npm renovate/pin renovate/pre-commit security; do
   gh label create "$l" --repo "$REPO"
 done
 

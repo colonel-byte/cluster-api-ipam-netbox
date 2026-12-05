@@ -37,7 +37,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-9e7fa4cf.js";
+            window.path_to_searchindex_js = "searchindex-1f095279.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-f6f71e9d.js"></script>
@@ -208,6 +208,14 @@
 zarf package deploy zarf-package-cluster-api-ipam-provider-netbox-*.tar.zst --components=ipam-provider --confirm
 </code></pre>
 <p>On a connected cluster, <code>make deploy IMG=ghcr.io/colonel-byte/cluster-api-ipam-provider-netbox-controller:&lt;tag&gt;</code> applies the same kustomization.</p>
+<p>Each <a href="https://github.com/colonel-byte/cluster-api-ipam-provider-netbox/releases">release</a> also publishes <code>ipam-components.yaml</code> and <code>metadata.yaml</code>, so clusterctl can install it as an IPAM provider once registered in <code>~/.cluster-api/clusterctl.yaml</code>:</p>
+<pre><code class="language-yaml">providers:
+  - name: netbox
+    type: IPAMProvider
+    url: https://github.com/colonel-byte/cluster-api-ipam-provider-netbox/releases/latest/ipam-components.yaml
+</code></pre>
+<pre><code class="language-sh">clusterctl init --ipam netbox
+</code></pre>
 <h2 id="usage"><a class="header" href="#usage">Usage</a></h2>
 <p>Create a Secret holding the NetBox API token, a pool pointing at a NetBox Prefix, and let an infrastructure provider (or you) create <code>IPAddressClaim</code>s against it:</p>
 <pre><code class="language-yaml">apiVersion: v1

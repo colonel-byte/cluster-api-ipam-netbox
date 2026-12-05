@@ -37,7 +37,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-9e7fa4cf.js";
+            window.path_to_searchindex_js = "../searchindex-1f095279.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-f6f71e9d.js"></script>
@@ -186,8 +186,9 @@
 <p><a href="https://github.com/colonel-byte/cluster-api-ipam-provider-netbox/blob/main/.github/workflows/release.yaml"><code>.github/workflows/release.yaml</code></a> builds and publishes the release artifacts. It fires on any pushed tag, and in practice that tag comes from <a href="release-please.html"><code>release-please.yaml</code></a> merging its release pull request.</p>
 <p>What it produces, from <a href="https://github.com/colonel-byte/cluster-api-ipam-provider-netbox/blob/main/.goreleaser.yaml"><code>.goreleaser.yaml</code></a>:</p>
 <ul>
-<li>one binary per <code>goos</code>/<code>goarch</code> pair, version and commit baked in via <code>-ldflags -X</code></li>
-<li>a <code>tar.gz</code> per platform, <code>zip</code> on Windows, named to match <code>uname</code> output</li>
+<li><code>ipam-components.yaml</code> and <code>metadata.yaml</code>, the two files clusterctl fetches by name - rendered by the <code>release:manifests</code> before hook, attached via <code>extra_files</code>, and their presence re-checked after publishing</li>
+<li>a linux manager binary per <code>goarch</code>, a <code>tar.gz</code> per platform named to match <code>uname</code> output</li>
+<li>the multi-arch controller image at <code>ghcr.io/colonel-byte/cluster-api-ipam-provider-netbox-controller:&lt;version&gt;</code>, cosign-signed by digest</li>
 <li><code>checksums.txt</code>, an SBOM per archive, a cosign bundle per archive and for the checksums file</li>
 <li>a build provenance attestation over <code>checksums.txt</code>, uploaded to the release</li>
 </ul>
@@ -208,7 +209,7 @@
 <h2 id="three-things-that-fail-quietly-rather-than-loudly"><a class="header" href="#three-things-that-fail-quietly-rather-than-loudly">Three things that fail quietly rather than loudly</a></h2>
 <ul>
 <li><strong><code>fetch-depth: 0</code></strong> is required, not a precaution. Goreleaser reads tag history for the version and the changelog, and a shallow clone gives it neither.</li>
-<li><strong>The <code>-ldflags -X</code> symbol paths have to exist.</strong> A <code>-X</code> naming a variable the code does not declare is silently ignored, and the binary reports the zero value for its own version. Check with <code>go doc &lt;module&gt;/config</code> rather than from memory after moving or renaming those variables.</li>
+<li><strong>The controller image tag in <code>config/manager/kustomization.yaml</code> is release-please’s</strong>, not goreleaser’s. <code>release:manifests</code> verifies the pin matches the release version rather than rewriting it - a <code>kustomize edit</code> would strip the <code>x-release-please-version</code> marker - so a tag cut by hand fails the before hook on purpose.</li>
 <li><strong>Syft is installed before goreleaser runs</strong>, because the <code>sboms:</code> block shells out to it. Remove the <code>sboms:</code> block or the setup step together; the leftover half is an error in the middle of a release.</li>
 </ul>
 <h2 id="running-it-against-a-tag-that-does-not-exist"><a class="header" href="#running-it-against-a-tag-that-does-not-exist">Running it against a tag that does not exist</a></h2>
