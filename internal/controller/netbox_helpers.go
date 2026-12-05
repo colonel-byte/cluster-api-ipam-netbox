@@ -20,6 +20,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -84,6 +85,9 @@ func netboxClientFor(ctx context.Context, c client.Client, p pool, defaultNamesp
 		HTTPClient: &http.Client{
 			Timeout:   timeout,
 			Transport: &http.Transport{TLSClientConfig: tlsConfig},
+		},
+		OnAPIResponse: func(method string, statusCode int) {
+			netboxAPIRequests.WithLabelValues(method, strconv.Itoa(statusCode)).Inc()
 		},
 	})
 }

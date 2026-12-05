@@ -27,6 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ipamv1 "sigs.k8s.io/cluster-api/api/ipam/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 
 	v1alpha1 "github.com/colonel-byte/cluster-api-ipam-provider-netbox/api/v1alpha1"
 )
@@ -574,4 +575,42 @@ func TestClaimAllocateFromRange(t *testing.T) {
 		return apierrors.IsNotFound(err)
 	}, 10*time.Second, 100*time.Millisecond, "claim never finished deleting")
 	assert.Nil(t, mock.findByUID(string(c.UID)), "NetBox IP not released")
+}
+
+// counterValue sums a counter's samples across label values from the
+// controller-runtime registry.
+func counterValue(t *testing.T, name string) float64 {
+	t.Helper()
+	families, err := ctrlmetrics.Registry.Gather()
+	require.NoError(t, err)
+	var sum float64
+	for _, mf := range families {
+		if mf.GetName() != name {
+			continue
+		}
+		for _, m := range mf.GetMetric() {
+			sum += m.GetCounter().GetValue()
+		}
+	}
+	return sum
+}
+
+func TestMetricsCountAllocationsAndAPIRequests(t *testing.T) {
+	if testing.Short() {
+		t.Skip("envtest suite")
+	}
+	ctx := context.Background()
+	newPoolFixture(t, "pool-metrics", "")
+
+	allocsBefore := counterValue(t, "ip_allocations_total")
+	requestsBefore := counterValue(t, "netbox_api_requests_total")
+
+	claim := newClaim("claim-metrics", "pool-metrics")
+	require.NoError(t, k8sClient.Create(ctx, claim))
+	require.Eventually(t, func() bool {
+		return k8sClient.Get(ctx, client.ObjectKeyFromObject(claim), &ipamv1.IPAddress{}) == nil
+	}, 10*time.Second, 100*time.Millisecond, "IPAddress never created")
+
+	assert.GreaterOrEqual(t, counterValue(t, "ip_allocations_total"), allocsBefore+1)
+	assert.Greater(t, counterValue(t, "netbox_api_requests_total"), requestsBefore)
 }

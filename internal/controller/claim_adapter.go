@@ -203,7 +203,11 @@ func (h *netboxClaimHandler) EnsureAddress(ctx context.Context, address *ipamv1.
 	ip, err := nb.FindIPByClaimUID(ctx, uid)
 	switch {
 	case errors.Is(err, netbox.ErrNotFound):
-		ip, err = h.reserveIP(ctx, nb, desired)
+		if ip, err = h.reserveIP(ctx, nb, desired); err != nil {
+			ipAllocations.WithLabelValues("failed").Inc()
+		} else {
+			ipAllocations.WithLabelValues("allocated").Inc()
+		}
 	case err == nil && !desired.Matches(ip):
 		// The IP exists but drifted in NetBox; overwrite the managed
 		// fields with the desired state.

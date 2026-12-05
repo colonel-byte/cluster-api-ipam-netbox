@@ -12,7 +12,7 @@ It is built for air-gapped and offline networks: the module is fully vendored, t
 
 ## Status
 
-Early development. The MVP works end to end - pool resolution, atomic allocation, idempotent crash recovery, drift correction, per-claim annotations, and release - against a NetBox Prefix or IP Range. Metrics are planned. Nothing is released yet.
+Early development. The provider works end to end - pool resolution, atomic allocation, idempotent crash recovery, drift correction, per-claim annotations, Prometheus metrics, and release - against a NetBox Prefix or IP Range. Nothing is released yet.
 
 ## How it works
 
@@ -105,6 +105,10 @@ Annotations on an `IPAddressClaim` override what is written to its NetBox IP, wi
 | `ipam.netbox.io/description` | Overrides the default `cluster-api claim <ns>/<name>` description                                          |
 | `ipam.netbox.io/status`      | Overrides the pool's allocation status; `active` or `reserved`                                             |
 | `ipam.netbox.io/ip-address`  | Requests this specific IP (inside the pool's prefix) instead of next-available; applies at allocation only |
+
+## Observability
+
+The manager's metrics endpoint (see the `--metrics-bind-address` flag) additionally serves `netbox_api_requests_total` (NetBox API responses, by HTTP method and status code) and `ip_allocations_total` (allocation attempts, by `allocated`/`failed` outcome).
 
 ## Development
 
