@@ -276,6 +276,43 @@
       matchDepTypes: ["golang"],
       enabled: false,
     },
+    // The NetBox images under test/netbox/<version>/ are a compatibility matrix - each
+    // directory names the minor line it exists to test. The regex versioning below makes
+    // any tag outside that line an invalid version, so Renovate can only move each file
+    // along its own line (v4.7.6@sha256:... to v4.7.7@sha256:..., never to v4.8). One rule
+    // per directory, because the line lives in the regex - adding a version directory means
+    // adding its rule here, which the bump procedure in test/netbox/README.md states. The
+    // postgres and valkey images in compose.common.yaml stay fully Renovate-owned as usual.
+    {
+      matchPackageNames: ["netboxcommunity/netbox"],
+      matchFileNames: ["test/netbox/v4.2/**"],
+      versioning: "regex:^v(?<major>4)\\.(?<minor>2)\\.(?<patch>\\d+)$",
+    },
+    {
+      matchPackageNames: ["netboxcommunity/netbox"],
+      matchFileNames: ["test/netbox/v4.3/**"],
+      versioning: "regex:^v(?<major>4)\\.(?<minor>3)\\.(?<patch>\\d+)$",
+    },
+    {
+      matchPackageNames: ["netboxcommunity/netbox"],
+      matchFileNames: ["test/netbox/v4.4/**"],
+      versioning: "regex:^v(?<major>4)\\.(?<minor>4)\\.(?<patch>\\d+)$",
+    },
+    {
+      matchPackageNames: ["netboxcommunity/netbox"],
+      matchFileNames: ["test/netbox/v4.5/**"],
+      versioning: "regex:^v(?<major>4)\\.(?<minor>5)\\.(?<patch>\\d+)$",
+    },
+    {
+      matchPackageNames: ["netboxcommunity/netbox"],
+      matchFileNames: ["test/netbox/v4.6/**"],
+      versioning: "regex:^v(?<major>4)\\.(?<minor>6)\\.(?<patch>\\d+)$",
+    },
+    {
+      matchPackageNames: ["netboxcommunity/netbox"],
+      matchFileNames: ["test/netbox/v4.7/**"],
+      versioning: "regex:^v(?<major>4)\\.(?<minor>7)\\.(?<patch>\\d+)$",
+    },
   ],
 
   // A vendored tree has to be regenerated in the same commit, or the branch does not build.

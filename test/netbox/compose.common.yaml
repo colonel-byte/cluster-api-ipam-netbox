@@ -1,0 +1,81 @@
+# Shared services for the per-version NetBox test stacks. Not runnable on its own -
+# the netbox service gets its image (and depends_on, which `extends` cannot carry)
+# from test/netbox/<version>/compose.yaml. See README.md for usage and credentials.
+x-netbox-environment: &netbox-environment
+  DB_HOST: postgres
+  DB_NAME: netbox
+  DB_USER: netbox
+  DB_PASSWORD: netbox
+  REDIS_HOST: redis
+  REDIS_DATABASE: "0"
+  REDIS_CACHE_HOST: redis
+  REDIS_CACHE_DATABASE: "1"
+  SECRET_KEY: insecure-test-only-secret-key-0123456789abcdefghijklmnopqrstuvwxyz
+  # Without a token pepper NetBox refuses to create API tokens at all.
+  API_TOKEN_PEPPER_1: insecure-test-only-pepper-0123456789abcdefghijklmnopqrstuvwxyz
+  SKIP_SUPERUSER: "false"
+  SUPERUSER_NAME: admin
+  SUPERUSER_EMAIL: admin@example.com
+  SUPERUSER_PASSWORD: admin
+  SUPERUSER_API_TOKEN: 0123456789abcdef0123456789abcdef01234567
+  # Together with the token above this yields the documented v2 credential
+  # 'Authorization: Bearer nbt_testtesttest.<token>' on v4.6+. The v4.5 image
+  # ignores this variable - its version file adds the token-seed service below.
+  # v4.4 and older predate v2 tokens entirely: they mint a classic v1 token from
+  # SUPERUSER_API_TOKEN alone, used as 'Authorization: Token <token>'.
+  SUPERUSER_API_KEY: testtesttest
+
+services:
+  netbox:
+    environment: *netbox-environment
+    ports:
+      - "${NETBOX_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/login/"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      # First boot runs database migrations, which dominate startup time.
+      start_period: 180s
+
+  # One-shot that seeds the deterministic superuser token on images whose entrypoint
+  # ignores SUPERUSER_API_KEY. Only version files that need it wire it in (with the
+  # version's image and a depends_on netbox); it is a no-op if the key already exists.
+  token-seed:
+    environment: *netbox-environment
+    restart: "no"
+    entrypoint: ["/opt/netbox/venv/bin/python", "/opt/netbox/netbox/manage.py", "shell", "-c"]
+    command:
+      - |
+        from django.contrib.auth import get_user_model
+        from users.choices import TokenVersionChoices
+        from users.models import Token
+        u = get_user_model().objects.get(username="admin")
+        if not Token.objects.filter(key="testtesttest").exists():
+            Token.objects.create(
+                user=u,
+                token="0123456789abcdef0123456789abcdef01234567",
+                version=TokenVersionChoices.V2,
+                key="testtesttest",
+            )
+            print("seeded deterministic v2 token")
+
+  postgres:
+    image: docker.io/library/postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    environment:
+      POSTGRES_DB: netbox
+      POSTGRES_USER: netbox
+      POSTGRES_PASSWORD: netbox
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "netbox"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: docker.io/valkey/valkey:8-alpine@sha256:9971099af41c36e887aabdfe22b80c0fe45df949163dfc9cb434febc57cfc3fc
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
