@@ -29,6 +29,7 @@
 - [codeql](workflows/codeql.md)
 - [commitlint](workflows/commitlint.md)
 - [deploy-book](workflows/deploy-book.md)
+- [netbox-integration](workflows/netbox-integration.md)
 - [pre-commit](workflows/pre-commit.md)
 - [release-please](workflows/release-please.md)
 - [release](workflows/release.md)
