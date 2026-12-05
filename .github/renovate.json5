@@ -79,6 +79,14 @@
         "*",
       ],
     },
+    // The controller's own image in config/manager/kustomization.yaml: its tag is moved by
+    // release-please (the `x-release-please-version` marker), so Renovate must not touch it.
+    {
+      matchPackageNames: [
+        "ghcr.io/colonel-byte/cluster-api-ipam-provider-netbox-controller",
+      ],
+      enabled: false,
+    },
     // The annotated pins - everything the custom regex managers below surface.
     {
       matchDatasources: [
