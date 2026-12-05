@@ -7,6 +7,7 @@ services:
     extends:
       file: ../compose.common.yaml
       service: netbox
+    # renovate: datasource=docker versioning=regex:^v(?<major>4)\.(?<minor>3)\.(?<patch>\d+)$
     image: docker.io/netboxcommunity/netbox:v4.3.7@sha256:d53b7072b4f96aee3c66be8f12f339e8284dc25f115bb5bc7208a2e52d6aaa1f
     # `extends` cannot carry depends_on, so it is restated per version file.
     depends_on:

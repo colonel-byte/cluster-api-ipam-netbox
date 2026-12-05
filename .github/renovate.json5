@@ -285,41 +285,20 @@
       enabled: false,
     },
     // The NetBox images under test/netbox/<version>/ are a compatibility matrix - each
-    // directory names the minor line it exists to test. The regex versioning below makes
-    // any tag outside that line an invalid version, so Renovate can only move each file
-    // along its own line (v4.7.6@sha256:... to v4.7.7@sha256:..., never to v4.8). One rule
-    // per directory, because the line lives in the regex - adding a version directory means
-    // adding its rule here, which the bump procedure in test/netbox/README.md states. The
-    // postgres and valkey images in compose.common.yaml stay fully Renovate-owned as usual.
+    // directory names the minor line it exists to test. Each compose file carries a
+    // `# renovate: datasource=docker versioning=regex:...` comment above its image line,
+    // which the netbox-matrix custom manager below surfaces; the regex versioning makes any
+    // tag outside that line an invalid version, so Renovate can only move each file along
+    // its own line (v4.7.6@sha256:... to v4.7.7@sha256:..., never to v4.8). The bump
+    // procedure is in test/netbox/README.md. The docker-compose manager also parses these
+    // files and knows nothing of the comments, so it is switched off for this image here -
+    // without this rule the same image is owned twice and the docker-compose side bumps
+    // across lines, which is how PR #40 moved the whole matrix to one tag. The postgres and
+    // valkey images in compose.common.yaml stay fully docker-compose-owned as usual.
     {
-      matchPackageNames: ["netboxcommunity/netbox"],
-      matchFileNames: ["test/netbox/v4.2/**"],
-      versioning: "regex:^v(?<major>4)\\.(?<minor>2)\\.(?<patch>\\d+)$",
-    },
-    {
-      matchPackageNames: ["netboxcommunity/netbox"],
-      matchFileNames: ["test/netbox/v4.3/**"],
-      versioning: "regex:^v(?<major>4)\\.(?<minor>3)\\.(?<patch>\\d+)$",
-    },
-    {
-      matchPackageNames: ["netboxcommunity/netbox"],
-      matchFileNames: ["test/netbox/v4.4/**"],
-      versioning: "regex:^v(?<major>4)\\.(?<minor>4)\\.(?<patch>\\d+)$",
-    },
-    {
-      matchPackageNames: ["netboxcommunity/netbox"],
-      matchFileNames: ["test/netbox/v4.5/**"],
-      versioning: "regex:^v(?<major>4)\\.(?<minor>5)\\.(?<patch>\\d+)$",
-    },
-    {
-      matchPackageNames: ["netboxcommunity/netbox"],
-      matchFileNames: ["test/netbox/v4.6/**"],
-      versioning: "regex:^v(?<major>4)\\.(?<minor>6)\\.(?<patch>\\d+)$",
-    },
-    {
-      matchPackageNames: ["netboxcommunity/netbox"],
-      matchFileNames: ["test/netbox/v4.7/**"],
-      versioning: "regex:^v(?<major>4)\\.(?<minor>7)\\.(?<patch>\\d+)$",
+      matchManagers: ["docker-compose"],
+      matchPackageNames: ["docker.io/netboxcommunity/netbox"],
+      enabled: false,
     },
   ],
 
@@ -335,6 +314,24 @@
   ],
 
   customManagers: [
+    // The NetBox matrix images under test/netbox/ - see the packageRule above that hands
+    // them from the docker-compose manager to this one. The depName comes from the image
+    // line itself, so the comment carries only the datasource and the per-line versioning
+    // fence; the digest capture is what lets Renovate move the pinned digest with the tag.
+    {
+      customType: "regex",
+      description: [
+        "NetBox compatibility-matrix images, fenced to their minor line by an inline comment",
+      ],
+      managerFilePatterns: [
+        "/^test/netbox/.+\\.ya?ml$/",
+      ],
+      matchStrings: [
+        "(?m:# renovate: datasource=(?<datasource>\\S+)(?: versioning=(?<versioning>\\S+))?\\n\\s*image: (?<depName>[a-z0-9./-]+):(?<currentValue>[^@\\s]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?$)",
+      ],
+      datasourceTemplate: "{{#if datasource}}{{{datasource}}}{{else}}docker{{/if}}",
+      versioningTemplate: "{{#if versioning}}{{{versioning}}}{{else}}docker{{/if}}",
+    },
     {
       customType: "regex",
       description: [
