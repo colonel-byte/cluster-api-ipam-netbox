@@ -332,7 +332,7 @@ go.yaml.in/yaml/v2
 # go.yaml.in/yaml/v3 v3.0.5
 ## explicit; go 1.16
 go.yaml.in/yaml/v3
-# golang.org/x/exp v0.0.0-20261204195416-b0c589a68986
+# golang.org/x/exp v0.0.0-20261204235906-32bfc6760be1
 ## explicit; go 1.26.0
 golang.org/x/exp/slices
 # golang.org/x/mod v0.43.0
@@ -405,7 +405,7 @@ golang.org/x/text/unicode/norm
 # golang.org/x/time v0.16.0
 ## explicit; go 1.26.0
 golang.org/x/time/rate
-# golang.org/x/tools v0.53.1-0.20261126161324-9b1bd87ef490
+# golang.org/x/tools v0.53.1-0.20261204211849-31a69d9c4ab3
 ## explicit; go 1.26.0
 golang.org/x/tools/go/ast/astutil
 golang.org/x/tools/go/ast/edge
